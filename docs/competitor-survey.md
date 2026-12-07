@@ -42,7 +42,7 @@ longer list.
 | [Open edX](https://docs.openedx.org/en/latest/community/release_notes/verawood/feature_release_notes.html) | AGPL v3 | Built for MOOCs; heaviest to run |
 | Moodle                                      | GPL v3+       | General LMS; very widely used                  |
 | Canvas LMS                                  | AGPL v3†      | Institutional LMS rather than public MOOC†     |
-| [Frappe Learning](https://github.com/frappe/lms) | AGPL v3 (sources conflict; check LICENSE) | Lightweight     |
+| [Frappe Learning](https://github.com/frappe/lms) | LMS AGPL v3; framework MIT | Lightweight     |
 
 ## 3. Gen-AI and API friendliness
 
@@ -62,7 +62,7 @@ No official MCP server from any of the four projects was confirmed.
 | Open edX        | Complex to operate. A single server [has no high availability](https://docs.tutor.edly.io/tutorials/scale.html); multiple application nodes are documented only for Kubernetes. AI Extensions is still described as experimental or proof of concept. |
 | Moodle          | Course and cohort model is not designed around open public enrolment†. Scale limits not researched.    |
 | Canvas          | [Breach and outage in 2026](https://en.wikipedia.org/wiki/2026_Canvas_data_breach) on Instructure's hosted service. Self-hosted limits not researched. |
-| Frappe Learning | [Minimal SCORM support](https://scorm-tools.com/open-source). No independent scale benchmarks found.   |
+| Frappe Learning | SCORM is supported, with a sandboxed player, but compliance depth (1.2 or 2004, sequencing) is unverified. Many security advisories, including critical SCORM path-traversal ones; see [competitor-frappe.md](competitor-frappe.md). No independent scale benchmarks found.   |
 | Commercial      | Closed platforms: limited control over data, branding, pricing and AI features†.                       |
 
 ## Recommendation
