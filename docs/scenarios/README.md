@@ -8,6 +8,7 @@ in [../architecture.md](../architecture.md) and
 2. [On-boarding with legal identity and consent](02-onboarding-identity-consent.md)
 3. [A minor learner, with guardian consent](03-minor-learner.md)
 4. [Author creates a course and publishes a run](04-author-publishes-run.md)
+   - 4a. [Alternate: author uploads a bundle and publishes a run](04a-alternate-run-publish.md)
 5. [Quiz, certificate and third-party verification](05-quiz-certificate-verification.md)
 6. [HEI verifies a student for credit (SWAYAM-style)](06-hei-verifies-for-credit.md)
 7. [Moderator handles a forum report and a grievance](07-moderation-and-grievance.md)
