@@ -21,7 +21,7 @@ flowchart TB
     CF -->|"HTTPS 443, Cloudflare only"| RP
     RP -->|HTTP| API
     API -->|DB port| DB
-    CF -->|"CNAME, authenticated origin"| STORAGE[("Private Storage")]
+    CF -->|"CNAME, authenticated origin<br/>public prefix only"| STORAGE[("Private Storage")]
     API -->|"HTTPS, IAM"| STORAGE
     DB -.->|"backups (proposed)"| STORAGE
 ```
@@ -34,12 +34,83 @@ Anything not listed is denied.
 |---------------|---------------|-------------------|----------------------------------------------|
 | WWW           | Cloudflare    | HTTPS 443         | WAF, CDN cache                               |
 | Cloudflare    | Reverse proxy | HTTPS 443         | Cloudflare only _(proposed enforcement)_     |
-| Cloudflare    | Storage       | HTTPS 443         | CNAME, authenticated origin _(proposed)_     |
+| Cloudflare    | Storage (public prefix) | HTTPS 443 | CNAME, authenticated origin. Reads only `public/runs/<run_id>/<rev_no>/` _(proposed)_ |
+| WWW           | Storage (quarantine) | HTTPS 443 | Signed URL upload of a course ZIP. Write only, short-lived _(proposed)_ |
+| Worker        | Storage       | HTTPS 443         | IAM role. Extracts quarantine ZIPs, builds the public copy _(proposed)_ |
 | Reverse proxy | API server    | HTTP              | Private network                              |
 | API server    | DB server     | DB port           | Private network                              |
+| Cloudflare    | Storage (S3, ap-south-1) | HTTPS 443 | Logpush of edge logs _(proposed)_       |
 | API server    | Storage       | HTTPS 443         | IAM role _(proposed)_                        |
 | DB server     | Storage       | HTTPS 443         | Backups _(proposed)_                         |
 | Admin         | EC2           | SSM               | No public SSH _(proposed)_                   |
+
+## Frozen decisions
+
+### Universal rule: time zone is IST (2026-12-08)
+
+All databases use IST (`Asia/Kolkata`, +05:30) by design. Server and session
+time zones are set to it. Timestamps are `timestamptz`, and APIs state the
+offset explicitly. No naive local times are stored. This applies to every
+component of the software. See [conduct.md](conduct.md) and
+[data-model.md](data-model.md).
+
+### Edge provider (2026-12-08)
+
+**Decision.** Start with Cloudflare in front of AWS (ap-south-1). Build it so
+the edge can later switch to Yotta (Yntraa cloud plus Suraksha security), if
+compliance concerns require it.
+
+**Rationale.** Details in [edge-providers.md](edge-providers.md).
+
+- No law found that requires India-only TLS termination today. DPDP allows
+  transfers abroad unless restricted. CERT-In wants logs kept in India, not
+  the edge itself.
+- Cloudflare India-only termination (Regional Services) needs Enterprise plus
+  a paid add-on. The price is not public. Cloudflare's own analytics cannot be
+  kept in India.
+- Cloudflare is a DPDP data processor, because it sees decrypted traffic. Sign
+  its data processing agreement.
+- Cloudflare Pro or Business is cheap and quick to start.
+- CloudFront has no setting to keep TLS termination in India, so it is no
+  better on this point.
+- A planned switch is the hedge if India-only termination becomes mandatory
+  or Enterprise stays unaffordable.
+
+**Switch-compatibility constraints.**
+
+- Use a publicly trusted certificate at the origin (ACME), not only a
+  Cloudflare Origin CA certificate.
+- Put no application logic in Workers. Use no Cloudflare-only products.
+- Make origin lockdown swappable: IP allowlist plus mTLS or a secret header,
+  not features only Cloudflare has.
+- Keep DNS portable.
+- Push edge logs (Logpush) to S3 in India.
+- Read the real client IP from a configurable header.
+- Use S3 in ap-south-1 for storage, not R2.
+
+Yotta-specific facts (edge locations, TLS termination, WAF, pricing, log
+export) are **unverified**. See [edge-provider-yotta.md](edge-provider-yotta.md),
+which is being written.
+
+## Public content path (CDN)
+
+Runs with `access_mode` `open` or `preview` and audience `all`, and the
+teasers of every Run, are served to anyone from the CDN, signed in or not.
+This takes the load off the origin. See [data-model.md](data-model.md).
+_(proposed)_
+
+- A worker copies the content to `public/runs/<run_id>/<rev_no>/`. The bucket
+  stays private. Only Cloudflare reads it, through the authenticated origin.
+  It is never a public bucket.
+- Paths hold `rev_no`, so objects are immutable. A new revision moves the
+  `current_rev` pointer. Pointer and catalogue pages get a short cache time.
+- Suspending a Run or narrowing its access removes the public copy and purges
+  the CDN cache. This is audited.
+- Public content holds no personal data and no answer keys.
+- Other content is gated: short-lived signed URLs, only for items whose
+  `starts_at` has passed.
+- This stays switchable to another edge provider: no Workers logic, plain
+  cache rules.
 
 ## Decisions from the SWAYAM review
 
@@ -67,8 +138,9 @@ Items 7 and 8 are one-time configuration at provisioning. Do them early.
 
 ## Open questions
 
-- Which storage provider: R2 or S3? (Decision 1 favours an Indian region.)
-- Do uploads go through the API, or directly with signed URLs?
+- Storage provider: S3 in ap-south-1, per the frozen edge decision. R2 is out.
+- Uploads: a signed URL into a private quarantine prefix. A worker, never the
+  API server, validates and extracts the ZIP. Decided in review 2026-12-09.
 - Which reverse proxy: nginx or Caddy?
 - What outbound access do the servers need?
 - Where are secrets and logs kept?
