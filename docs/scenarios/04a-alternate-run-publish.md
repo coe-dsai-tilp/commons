@@ -91,9 +91,9 @@ Run to `draft` with a reason. Only `draft` is editable.
 
 ## Where this departs from the data model
 
-If [data-model.md](../data-model.md) wins over this scenario, these change:
+Compared with [data-model-v1.md](../data-model-v1.md) (superseded), these changed:
 
-| Topic | Scenario 04a | data-model.md as written | If the data model wins |
+| Topic | Scenario 04a | data-model-v1.md as written | If the data model wins |
 |-------|--------------|--------------------------|------------------------|
 | Unit | Run owns content | Course owns Module and Item; Run is one offering | Content is authored once on the Course and shared by many Runs. The ZIP upload targets a Course, and a Run only schedules it |
 | Structure | Key prefixes in S3, no tables | `module` and `item` tables with `position` | Extraction creates Module and Item rows, one per folder and file. Position comes from sort order or the schedule |
@@ -112,4 +112,4 @@ only a schedule grouping.
 
 ## Open questions
 
-- None at present. See [data-model-v2.md](../data-model-v2.md).
+- None at present. See [data-model.md](../data-model.md).

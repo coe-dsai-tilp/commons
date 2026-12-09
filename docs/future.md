@@ -1,7 +1,7 @@
 # Future
 
 Things deliberately left out of the current design. Nothing here blocks the
-current work. See [data-model-v2.md](data-model-v2.md).
+current work. See [data-model.md](data-model.md).
 
 - **HEI as a tenant.** Today an HEI is an Org that verifies people. Later it
   may own Courses, Runs and cohorts as a tenant.
