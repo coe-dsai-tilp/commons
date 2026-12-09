@@ -99,7 +99,7 @@ Compared with [data-model-v1.md](../data-model-v1.md) (superseded), these change
 | Structure | Key prefixes in S3, no tables | `module` and `item` tables with `position` | Extraction creates Module and Item rows, one per folder and file. Position comes from sort order or the schedule |
 | Item identity | The S3 key | `item_id`, plus an optional `storage_key` | Both exist. The key is a column, not the identity. Renames then keep the Item |
 | Schedule | Item key to week, per Run | Not modelled | A new `schedule_entry` (run, item, week offset) is still needed, or JSON on the Run |
-| Versions | `run.revisions`, append-only patches; learners get the current one | Open question: does a Run pin a Course version? | Superseded by [data-model-v2.md](../data-model-v2.md): the Run carries its own revisions |
+| Versions | `run.revisions`, append-only patches; learners get the current one | Open question: does a Run pin a Course version? | Superseded by [data-model.md](../data-model.md): the Run carries its own revisions |
 | Approval | Gate on the Run | Only `Run.status`: scheduled, open, running, closed | Add review states and a reviewer. Either on Run, or on a separate `approval` record |
 | Paths | Folders are filesystem paths | Not present | Nothing to add. Branching "paths" in the sketch turn out to be folders, not a graph |
 | Group name | A label on Run | `Course` is a full entity | Keep `Course`, but if it only groups, it shrinks to name plus Org |

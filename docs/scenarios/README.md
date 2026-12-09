@@ -15,3 +15,7 @@ in [../architecture.md](../architecture.md) and
 8. [Learner withdraws consent or requests erasure](08-consent-withdrawal-erasure.md)
 9. [Breach incident (6h and 72h reports)](09-breach-incident.md)
 10. [Screen-reader learner takes a course](10-screen-reader-learner.md)
+11. [A visitor who is not signed in reads an open Run](11-anonymous-reads-open-run.md)
+12. [An admin takes a Run down (kill-switch)](12-admin-takes-down-run.md)
+13. [A run_auditor becomes a learner](13-auditor-becomes-learner.md)
+14. [An Org floats one Course over three timelines](14-course-three-timelines.md)
