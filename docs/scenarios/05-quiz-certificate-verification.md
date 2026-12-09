@@ -1,4 +1,8 @@
-# 05. Learner takes a quiz, gets a certificate, and a third party verifies it
+# 05. Reading, a certificate, and third-party verification
+
+Quizzes are out of scope for now: only the question bank (QB) and its
+samplers are in scope (see [future.md](../future.md)). Steps marked _(future)_
+show the intended shape.
 
 ## Actors
 
@@ -8,52 +12,53 @@
 
 ## Preconditions
 
-- The learner has an active Enrolment in a Run.
-- The Run has graded quizzes and certificate rules.
+- The learner has an active Enrolment and a `learner` grant on the Run.
+- The Run has certificate rules (`run.certificate_rules`).
 
 ## Main flow
 
-1. The learner opens a quiz Item. The platform creates an Attempt.
-2. The platform records the start time from a synced server clock.
-3. The learner submits. The platform grades and stores the score.
-4. Progress updates for the Module and the Run.
+1. The learner opens items whose `starts_at` has passed. Progress is
+   recorded per `item_id` (for example `a3f-0b2-7c`).
+2. _(future)_ The learner opens a quiz item. The platform draws questions from
+   the question bank with a sampler. The Attempt records `rev_no` and
+   `generated` = `{seed, sampler_name, sampler_version}`.
+3. _(future)_ The learner submits. The platform grades and stores the score.
+4. Progress updates for the Run.
 5. When the learner meets the certificate rules, the platform issues a
-   Certificate. It holds the legal name, Run, grade, date and a unique ID.
-6. The learner downloads the certificate (PDF) or shares a link.
-7. The third party opens the verify page and enters the ID, or follows the
-   link.
-8. The platform shows: valid or not, legal name, course, Run, date. Nothing
-   more.
+   Certificate: legal name from the locked User record, course title
+   (snapshot), Run, date (IST) and a unique `serial`.
+6. The learner downloads the PDF or shares the link.
+7. _(future)_ The third party opens a verify page and enters the serial.
+8. _(future)_ The page shows: valid or not, legal name, course, Run, date.
+   Nothing more.
 
 ## Alternative and failure flows
 
-- **Time limit passes.** The platform auto-submits the Attempt.
-- **Network drops mid-quiz.** Answers saved so far are kept. The learner can
-  resume within the time limit.
-- **Too many attempts.** The platform blocks new Attempts.
-- **Certificate revoked** (for example, for misconduct). The verify page says
-  "revoked" and the date.
-- **Learner's account is erased.** The verify page still says whether the ID
-  was issued, if the learner chose to keep it. See [08](08-consent-withdrawal-erasure.md).
+- **Item removed in a later revision.** Not possible for a used item. The
+  platform refuses a revision that drops a used `item_id`.
+- **Time limit passes** _(future)_. Auto-submit.
+- **Certificate revoked.** Status `revoked`. The verify page will say so
+  _(future)_.
+- **Learner's account is erased.** Public verification is future. See
+  [08](08-consent-withdrawal-erasure.md).
 
 ## Data touched
 
 - Enrolment (read)
-- Item, Attempt/Progress (create, update)
-- Certificate (create, read)
+- Progress (create, update), Attempt (future)
+- Certificate (create)
 - User (read legal name)
-- AuditEvent (append: "attempt.submitted", "certificate.issued")
+- AuditEvent (append: "certificate.issued")
 
 ## Compliance notes
 
-- The verify page shows the minimum. The learner chose to share the ID.
-- Clock sync matters for deadlines and disputes.
-- Quiz UI must meet WCAG 2.1 AA, including timers (allow extra time).
-- Later: push the certificate to DigiLocker or ABC.
+- Public certificate verification is a SWAYAM compliance milestone and is
+  future. Signing key custody is open.
+- Clock sync matters for deadlines and disputes. All times are IST.
+- Content must meet WCAG 2.1 AA.
 
 ## Open questions
 
-- Do we sign certificates (for example, a signed PDF or a verifiable
-  credential)?
+- Do we sign certificates (a signed PDF or a verifiable credential)?
 - Is proctoring in scope? It raises large privacy issues.
 - Should the verify page be rate-limited to stop scraping?

@@ -21,7 +21,7 @@ flowchart TB
     CF -->|"HTTPS 443, Cloudflare only"| RP
     RP -->|HTTP| API
     API -->|DB port| DB
-    CF -->|"CNAME, authenticated origin"| STORAGE[("Private Storage")]
+    CF -->|"CNAME, authenticated origin<br/>public prefix only"| STORAGE[("Private Storage")]
     API -->|"HTTPS, IAM"| STORAGE
     DB -.->|"backups (proposed)"| STORAGE
 ```
@@ -34,7 +34,9 @@ Anything not listed is denied.
 |---------------|---------------|-------------------|----------------------------------------------|
 | WWW           | Cloudflare    | HTTPS 443         | WAF, CDN cache                               |
 | Cloudflare    | Reverse proxy | HTTPS 443         | Cloudflare only _(proposed enforcement)_     |
-| Cloudflare    | Storage       | HTTPS 443         | CNAME, authenticated origin _(proposed)_     |
+| Cloudflare    | Storage (public prefix) | HTTPS 443 | CNAME, authenticated origin. Reads only `public/runs/<run_id>/<rev_no>/` _(proposed)_ |
+| WWW           | Storage (quarantine) | HTTPS 443 | Signed URL upload of a course ZIP. Write only, short-lived _(proposed)_ |
+| Worker        | Storage       | HTTPS 443         | IAM role. Extracts quarantine ZIPs, builds the public copy _(proposed)_ |
 | Reverse proxy | API server    | HTTP              | Private network                              |
 | API server    | DB server     | DB port           | Private network                              |
 | Cloudflare    | Storage (S3, ap-south-1) | HTTPS 443 | Logpush of edge logs _(proposed)_       |
@@ -90,6 +92,26 @@ Yotta-specific facts (edge locations, TLS termination, WAF, pricing, log
 export) are **unverified**. See [edge-provider-yotta.md](edge-provider-yotta.md),
 which is being written.
 
+## Public content path (CDN)
+
+Runs with `access_mode` `open` or `preview` and audience `all`, and the
+teasers of every Run, are served to anyone from the CDN, signed in or not.
+This takes the load off the origin. See [data-model.md](data-model.md).
+_(proposed)_
+
+- A worker copies the content to `public/runs/<run_id>/<rev_no>/`. The bucket
+  stays private. Only Cloudflare reads it, through the authenticated origin.
+  It is never a public bucket.
+- Paths hold `rev_no`, so objects are immutable. A new revision moves the
+  `current_rev` pointer. Pointer and catalogue pages get a short cache time.
+- Suspending a Run or narrowing its access removes the public copy and purges
+  the CDN cache. This is audited.
+- Public content holds no personal data and no answer keys.
+- Other content is gated: short-lived signed URLs, only for items whose
+  `starts_at` has passed.
+- This stays switchable to another edge provider: no Workers logic, plain
+  cache rules.
+
 ## Decisions from the SWAYAM review
 
 Source: [future-swayam.md](future-swayam.md). Listed in priority order.
@@ -117,7 +139,8 @@ Items 7 and 8 are one-time configuration at provisioning. Do them early.
 ## Open questions
 
 - Storage provider: S3 in ap-south-1, per the frozen edge decision. R2 is out.
-- Do uploads go through the API, or directly with signed URLs?
+- Uploads: a signed URL into a private quarantine prefix. A worker, never the
+  API server, validates and extracts the ZIP. Decided in review 2026-12-09.
 - Which reverse proxy: nginx or Caddy?
 - What outbound access do the servers need?
 - Where are secrets and logs kept?

@@ -75,7 +75,7 @@ Run to `draft` with a reason. Only `draft` is editable.
 ## Data touched
 
 - Role grant (read)
-- Course (read, set `current_run_id`)
+- Course (read)
 - Run and its `revisions` (create, append): bundle SHA-256, S3 prefix, state,
   schedule, who submitted, who reviewed, reason
 - Org (read)

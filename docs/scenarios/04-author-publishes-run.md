@@ -1,5 +1,7 @@
 # 04. Author creates a course and publishes a run
 
+> **Superseded** by [04a-alternate-run-publish.md](04a-alternate-run-publish.md). Kept for history.
+
 ## Actors
 
 - Author (User with an author Role grant on the Course or Org)
