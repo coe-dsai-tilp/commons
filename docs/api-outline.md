@@ -4,6 +4,7 @@
 resources, so we can agree on the shape before writing `api.md` (probably as an
 OpenAPI file). Built on [data-model.md](data-model.md) and
 [architecture.md](architecture.md). Items marked _(assumed)_ need confirmation.
+The informal draft that follows from it is [api.md](api.md).
 
 ## 1. Conventions
 
