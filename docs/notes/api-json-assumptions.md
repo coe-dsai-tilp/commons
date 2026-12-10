@@ -137,6 +137,14 @@ choices made, the doc defects, and the validation results.
 - api.md section 5.4 gives `run.takedown, run.restore` in one Permission cell for two calls. The cross-check pairs them in order. Consider one row per call. _(doc defect)_
 - The section 3 examples use `…` placeholders and trim `id`, `created_at` and `updated_at`, so none validates as is. That is fine for prose, but the file had to fill them in. _(doc defect)_
 
+**Decided in review after this list was written** (api.md section 7 point 23 and the sections named):
+- Access changes use one Job, `run.rebuild_public`. `run.purge` is for suspend only.
+- `archive=true` on the Run list returns every visible Run, current and past, newest first.
+- The progress list is paged. The Enrolment carries `progress_summary`. There are no counts and no `get_count`.
+- Pagination limits: `page_size_max` (at most 100), depth caps `anonymous_result_cap` and `signed_in_result_cap`, signed cursors, and the exemption `query.unbounded` (scoped, audited, needs `auth_time` within `unbounded_max_age`).
+- Erased Users get `410 user-erased` on their own calls and from `org_admin`. Others get `404`. The User row is never deleted.
+- `limit=all` for `query.unbounded` holders is not in `api.json`, which types `limit` as an integer. The description says so.
+
 ## Tools and results
 
 - Official OAS 3.2 schemas: `schema/2026-11-12` and `schema-base/2026-11-12`, checked with Python jsonschema 4.26.0 (Draft 2020-12) and referencing 0.37.0. Result: 0 errors. _(assumed)_

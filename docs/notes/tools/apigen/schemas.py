@@ -22,6 +22,7 @@ PROBLEM_TYPES = [
     ("onboarding-required", 403, "On-boarding is not finished, and the call needs it."),
     ("email-not-allowed", 403, "The OIDC email does not match `email_pattern`, or is not verified."),
     ("user-suspended", 403, "The caller's User is suspended."),
+    ("user-erased", 410, "The User was erased. Returned to the erased User's own calls and to any `org_admin` who addresses them. Others get `404`."),
     ("identity-locked", 409, "An identity field was changed after the lock."),
     ("invalid-transition", 409, "The Run is not in a state that allows this action. For `approve` with unmet preconditions, `missing` lists them."),
     ("item-ids-in-use", 409, "A revision would drop item ids already used. Lists `item_ids`. Arrives as the `problem` of a failed `revision.build` Job."),
@@ -88,6 +89,7 @@ def paged(item, description):
     return obj(["items", "next_cursor"], {
         "items": {"type": "array", "items": S(item)},
         "next_cursor": S("CursorOrNull"),
+        "truncated": {"type": "boolean", "description": "True when the depth cap for the caller ended the list. `next_cursor` is then null. Absent otherwise."},
     }, description)
 
 
@@ -650,6 +652,11 @@ def build_schemas():
         "enrolled_at": S("Timestamp"),
         "joined_rev": {"type": "integer", "format": "int32", "minimum": 1, "description": "The revision current when the learner joined. Informational."},
         "source": S("EnrolmentSource"),
+        "progress_summary": obj(["done", "in_progress", "total"], {
+            "done": {"type": "integer", "format": "int32", "minimum": 0},
+            "in_progress": {"type": "integer", "format": "int32", "minimum": 0},
+            "total": {"type": "integer", "format": "int32", "minimum": 0, "description": "Items of the Run."},
+        }, "Counts computed from the Progress rows, for a progress bar."),
         "created_at": S("Timestamp"),
         "updated_at": S("Timestamp"),
     }, "An Enrolment. One per User and Run.")

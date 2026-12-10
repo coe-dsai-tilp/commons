@@ -58,7 +58,7 @@ def parameters():
                             True, "sha-256=:X48E9qOokqqrvdts8nOJRJN3OWDUoyWxBf7kbu9DBPE=:"),
         # Paging
         "Cursor": _q("cursor", S("Cursor"), "The `next_cursor` of the previous page. Absent for the first page."),
-        "Limit": _q("limit", S("Limit"), "Page size, 1 to 100. Default 20 (assumed).", 20),
+        "Limit": _q("limit", S("Limit"), "Page size, 1 to `page_size_max` (at most 100). Default 20 (assumed). Callers with `query.unbounded` may send a larger value or `all`; see the API description.", 20),
         # Path
         "UserId": _path("id", uuid, "The User id.", "6f1c2b7e-4a9d-4c51-8e3f-1b2a3c4d5e6f"),
         "NoticeId": _path("id", uuid, "The Notice id.", "65659145-569b-494b-967d-06e685509c2d"),

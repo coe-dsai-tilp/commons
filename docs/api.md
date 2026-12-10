@@ -117,6 +117,9 @@ Errors use RFC 9457 problem details:
 }
 ```
 
+`item-ids-in-use` arrives only as the `problem` of a failed Job, never as a
+direct response.
+
 `type` is stable. Clients branch on it, never on `title` or `detail`. Every
 `type` is the fixed base `https://commons.example/problems/` plus the suffix
 in the table below _(assumed placeholder: the real base is fixed before
@@ -131,6 +134,7 @@ the `request_id`.
 | `unauthenticated` | 401 | No token, or the token is invalid or expired |
 | `forbidden` | 403 | Signed in, the resource is visible, but the permission is missing |
 | `not-found` | 404 | The resource does not exist, **or the caller may not see it** (decided) |
+| `user-erased` | 410 | The User was erased. Returned to the erased User's own calls and to any `org_admin` who addresses them. Everyone else gets `404` |
 | `unsupported-media-type` | 415 | The request `Content-Type` is not one the endpoint takes |
 | `onboarding-required` | 403 | On-boarding is not finished, and the call needs it |
 | `email-not-allowed` | 403 | The OIDC email does not match `email_pattern`, or is not verified |
@@ -171,7 +175,7 @@ when a token was sent and refused).
 Lists are cursor based:
 
 ```
-GET /api/v1/courses/a3f/runs?limit=20&cursor=eyJrIjoiLi4uIn0
+GET /api/v1/courses/intro-signals/runs?limit=20&cursor=eyJrIjoiLi4uIn0
 ```
 
 ```json
@@ -182,13 +186,49 @@ GET /api/v1/courses/a3f/runs?limit=20&cursor=eyJrIjoiLi4uIn0
   bounded lists that return everything in one `{"items": [...]}` with no
   cursor: `GET /runs/{run}/items` (at most the items of one Run),
   `GET /roles` and `GET /settings`. `GET /runs/{run}/schedule` is one object,
-  not a list.
-- `limit` defaults to 20, maximum 100 _(assumed)_.
-- `next_cursor` is `null` on the last page. Cursors are opaque and expire
-  after 24 hours _(assumed)_. A cursor is bound to its filter and sort; using
-  it with others gets `422 validation`.
-- No total counts. They are costly and rarely needed.
+  not a list. The progress list is paged like the rest _(decided in review)_.
+- `limit` defaults to 20 _(assumed)_. Its maximum is the platform setting
+  `page_size_max` (default 100 _(assumed)_). The setting can only lower a hard
+  ceiling of 100 that is fixed in code, never raise it. A `limit` above the
+  maximum gets `422 validation`, and the problem body carries the current
+  maximum.
+- `next_cursor` is `null` on the last page. Cursors are opaque, signed, and
+  expire after 24 hours _(assumed)_. A cursor is bound to its filter and sort;
+  using it with others gets `422 validation`. For lists that are not public, a
+  cursor is also bound to the caller, and another caller's cursor gets
+  `422 validation`.
+- **Depth caps.** One query returns at most `anonymous_result_cap` rows over
+  all its pages for an anonymous caller (default 500 _(assumed)_), and
+  `signed_in_result_cap` for a signed-in caller (default 5000 _(assumed)_).
+  The last page then has `next_cursor: null` and `"truncated": true`. A caller
+  narrows with filters instead.
+- **No totals.** The API gives no count of matching rows. Counting costs a
+  full scan, and it would help a scraper size its job _(decided in review)_.
+- **`query.unbounded`.** A caller who holds this permission is exempt from
+  the page maximum and both depth caps. It is meant for admins, org admins and
+  people an Org authorises. It does not lift the edge rate limits or the
+  `429`. See "Unbounded queries" below.
+- **Continuous lists.** Paging is designed for continuous lists, such as
+  infinite scroll. A classic numbered-page interface can still be built on it,
+  but its "X of N" range indicator is unavailable, because there is no total.
+  The UI shows "more" and "end of list" instead.
 - Lists are sorted by `-created_at` unless the endpoint says otherwise.
+
+#### Unbounded queries
+
+- A call uses the exemption only when it asks for it: a `limit` above the page
+  maximum, or `limit=all`. Without that, a holder of `query.unbounded` gets
+  the normal default page.
+- The permission is scoped (platform, Org or Run) and never widens what the
+  caller may see. It only lifts how much comes back per call.
+- No default role holds it. It sits in the role `unbounded_reader`, which an
+  Org grants under `role.grant:<role>` _(assumed)_.
+- Even then, one page holds at most 10,000 rows _(assumed)_.
+- The call needs `auth_time` within the platform setting `unbounded_max_age`
+  (default 3600 s _(assumed)_). Otherwise it gets `401 reauthentication-required`
+  with `max_age` set to that value.
+- Every such call writes an AuditEvent `query.unbounded`, with the endpoint
+  and the filter.
 
 ### Search
 
@@ -245,8 +285,8 @@ GET /api/v1/courses/a3f/runs?limit=20&cursor=eyJrIjoiLi4uIn0
   wrong.
 - `PATCH` bodies are JSON Merge Patch (RFC 7396), media type
   `application/merge-patch+json`.
-- Revisions, consents, grants and audit events are append-only, so they have
-  no `ETag` and never conflict.
+- Revisions, consents and audit events are append-only, so they have no `ETag`
+  and never conflict. Grants are never deleted; ending one sets `valid_to`.
 
 ### Retries
 
@@ -291,6 +331,8 @@ GET /api/v1/courses/a3f/runs?limit=20&cursor=eyJrIjoiLi4uIn0
 | 202 | Accepted for a worker. The body is a Job (see section 3). `Location` points to the Job, and `Retry-After` (seconds) says when to poll |
 | 204 | Done, no body |
 | 302 | Gated content: redirect to the content host (flow 3) |
+| 410 | The User was erased: `user-erased` |
+| 413 | Payload too large: `upload-too-large` |
 | 4xx, 5xx | Problem details, as above |
 
 ## 2. Authentication and authorisation
@@ -332,17 +374,27 @@ GET /api/v1/courses/a3f/runs?limit=20&cursor=eyJrIjoiLi4uIn0
   1. Verifies the token: signature against the provider's keys (cached),
      `iss`, `aud`, `exp`, `nbf`.
   2. Looks up the User by `sub` (`oidc_subject`).
-  3. Refuses a `suspended`, `erasure_pending` or `erased` User with
-     `403 user-suspended` (or `404` for erased) _(assumed)_. An
-     `erasure_pending` User may still call `GET /users/me` and poll their
-     erasure Job _(assumed)_.
+  3. Refuses a `suspended` or `erasure_pending` User with
+     `403 user-suspended` _(assumed)_. An `erasure_pending` User may still
+     call `GET /users/me` and poll their erasure Job _(assumed)_. An `erased`
+     User gets `410 user-erased` on every call, including their own
+     `GET /users/me`. Users are never deleted from the database, for security:
+     a later audit may show malicious behaviour. Erasure scrubs the personal
+     fields, and the row stays, with its `oidc_subject`. So the token still
+     resolves to it, and a new sign-in does not make a new User _(decided in
+     review)_.
+  4. An erased User addressed by someone else is `404 not-found`, except when
+     the caller holds `org_admin`: then it is `410 user-erased` _(decided in
+     review)_.
 - The API stores no tokens. Logout is done at the provider. Access tokens are
   short-lived (minutes) _(assumed)_.
 - **Anonymous calls** (no `Authorization` header) are allowed only on public
   reads: the catalogue (`GET /courses`, `POST /courses/search`, `GET /orgs`,
   `GET /orgs/{id}`, `GET /orgs/{id}/courses`), Course and Run pages
-  (`GET /courses/{course}`, `GET /courses/{course}/runs`, `GET /runs/{run}`),
-  the outline and schedule of a visible Run, public items, and `/healthz`. A
+  (`GET /courses/{course}`, `GET /courses/{course}/runs`,
+  `GET /courses/{course}/runs/{rrr}`, `GET /runs/{run}`), the outline and
+  schedule of a visible Run, public items, `GET /runs/{run}/items/{item_id}/files`,
+  and `/healthz`. A
   bad token is never treated as anonymous: it gets `401`.
 - Workers and graders do not use this API with user tokens. They use IAM roles
   (data model, "Not roles").
@@ -691,7 +743,8 @@ Used by `…/files?path=` as JSON, and by the certificate download.
   "status": "enrolled",
   "enrolled_at": "2026-12-20T12:00:00+05:30",
   "joined_rev": 2,
-  "source": "self"
+  "source": "self",
+  "progress_summary": {"done": 14, "in_progress": 2, "total": 40}
 }
 ```
 
@@ -764,6 +817,7 @@ Used by `…/files?path=` as JSON, and by the certificate download.
   "course": {"id": "…", "short": "intro-signals", "code": "a3f"},
   "name": "week-quizzes",
   "version_no": 2,
+  "note": "Add week 3 questions",
   "sha256": "77ab…",
   "question_ids": [
     {"id": "q-001", "tags": ["sampling"], "difficulty": 2}
@@ -775,7 +829,8 @@ Used by `…/files?path=` as JSON, and by the certificate download.
 
 The `id` is the `question_bank_id` a revision names. A client gets it from
 the result of the `qb.build` Job (`{"question_bank_id": "…", "version_no": 2}`)
-or from the version list. The questions, answer keys and `s3_key` are never
+or from the version list. `note` is the string given when the version was
+created, or `null`. The questions, answer keys and `s3_key` are never
 returned.
 
 **Job** (`202` responses, and `GET /jobs/{id}`)
@@ -809,8 +864,8 @@ Jobs are polled at their `Location` (webhooks are future, section 6).
 |--------|------------|---------------------|
 | `revision.build` | `POST /runs/{run}/revisions` (`bundle`, `forge`) | `{"rev_no": 4}` |
 | `qb.build` | `POST /courses/{course}/question-banks/{name}/versions` | `{"question_bank_id": "…", "version_no": 2}` |
-| `run.purge` | `POST /runs/{run}/suspend`, or narrowing access | `{"purged": true}` |
-| `run.rebuild_public` | `POST /runs/{run}/restore`, a change of access, a new revision of a public Run | `{"rev_no": 4}` |
+| `run.purge` | `POST /runs/{run}/suspend` | `{"purged": true}` |
+| `run.rebuild_public` | `POST /runs/{run}/restore`, any change of access (narrowing or widening), a new revision of a public Run | `{"rev_no": 4}` |
 | `run.status_move` | System, at the Run's dates | `{"from": "scheduled", "to": "enrolling"}` |
 | `certificate.issue` | System, when `certificate_rules` are met | `{"serial": "…"}` |
 | `user.erasure` | `POST /users/me/erasure` | `{"erased": true}` |
@@ -851,6 +906,7 @@ used in the data model and the scenarios.
 | `user.read` | `GET /users/{id}` by someone else |
 | `user.erasure_request` | `POST /users/me/erasure` |
 | `user.erase` | The `user.erasure` Job finishes |
+| `query.unbounded` | A call used the exemption from the page and depth limits. `detail` holds the endpoint and the filter |
 | `consent.grant`, `consent.withdraw` | A consent row is appended |
 | `role.grant`, `role.revoke` | A grant is created, or ended |
 | `role.create`, `role.update` | `POST /roles`, `PUT /roles/{name}` |
@@ -999,8 +1055,9 @@ Steps:
    upload resumes. Then `POST /uploads/{id}/complete` makes the API complete
    the S3 upload and returns `200` with the Upload. Parts still missing give
    `409 upload-incomplete` with `missing_parts`. Completing an upload that is
-   already `complete` returns `200` again _(assumed)_. Clients never write to
-   S3 and only read through signed URLs. Each part stays under the edge's
+   already `complete` returns `200` again _(assumed)_. Clients have no write
+   access to S3. They read gated files only through the content host (flow 3).
+   Each part stays under the edge's
    request body limit, which is the reason for the split.
 3. `POST /runs/{run}/revisions` with one of:
 
@@ -1429,7 +1486,7 @@ _(assumed: no dedicated problem type)_. Unknown permission strings get
 | `POST /courses/search` | Catalogue search. Filters and sort in section 1 | Public | None |
 | `GET /courses/{course}` | Teaser page: summary and current Runs | Public | None |
 | `PATCH /courses/{course}` | Edit `title`, `summary`, `meta`. `slug` and `code` never change. `200` Course | `course.update` | `If-Match` |
-| `GET /courses/{course}/runs?archive=true` | Runs of the Course. Without `archive`, current Runs only | Public, visible Runs only | None |
+| `GET /courses/{course}/runs?archive=true` | Runs of the Course. Without `archive`, current Runs only. With `archive=true`, every visible Run, current and past (`scheduled`, `enrolling`, `running`, `closed`, `archived`), newest first. `draft`, `submitted` and `suspended` never appear | Public, visible Runs only | None |
 | `GET /courses/{course}/runs/{rrr}` | One Run by its code inside the Course. Same object as `GET /runs/{run}` | As for `GET /runs/{run}` | None |
 
 Creating an Org is a platform admin task, done by seeding for now
@@ -1470,7 +1527,8 @@ _(assumed)_.
 | `POST /runs/{run}/approve` | `draft` or `submitted` to `scheduled` (or a later status, below). `200` Run | `run.approve` | `Idempotency-Key` (optional) |
 | `POST /runs/{run}/reject` | `submitted` to `draft`, with a reason. `200` Run | `run.reject` | `Idempotency-Key` (optional) |
 | `POST /runs/{run}/archive` | `closed` to `archived`. `200` Run | `run.write` _(assumed)_ | `Idempotency-Key` (optional) |
-| `POST /runs/{run}/suspend`, `/restore` | Kill-switch. Flow 5. `200` Run with `job` | `run.takedown`, `run.restore` | `Idempotency-Key` (optional) |
+| `POST /runs/{run}/suspend` | Kill-switch. Flow 5. `200` Run with `job` | `run.takedown` | `Idempotency-Key` (optional) |
+| `POST /runs/{run}/restore` | Kill-switch, undo. Flow 5. `200` Run with `job` | `run.restore` | `Idempotency-Key` (optional) |
 
 `POST /courses/{course}/runs` body. Only `name` is required; every other field
 may be set later by `PATCH`:
@@ -1534,7 +1592,7 @@ defaults to `closed` _(assumed)_.
   `archived` return as they were.
 - **`archived`** marks a `closed` Run as no longer maintained. It does not
   change access. The Course archive (`GET /courses/{course}/runs?archive=true`)
-  lists `closed` and `archived` Runs alike.
+  lists every visible Run, current and past, and `closed` and `archived` alike.
 
 System moves are made by a scheduled job (`run.status_move`), with a null
 actor in AuditEvent (`run.move`). A wrong move returns
@@ -1610,8 +1668,10 @@ own upload flow, the same three steps:
 {"upload_id": "…", "note": "Add week 3 questions"}
 ```
 
-The upload must be a `complete` bank upload of this Course, and unused
-(`409 upload-unusable` otherwise). A bank `name` follows the slug pattern.
+The upload must be a `complete` bank upload of this Course, and unused. Parts
+missing gives `409 upload-incomplete`. An expired or aborted upload gives
+`409 upload-closed`. `409 upload-unusable` only for an upload that is already
+used, belongs to another Run or Course, or is the wrong kind. A bank `name` follows the slug pattern.
 The Job's result carries the new `question_bank_id` and `version_no`
 (section 3). Banks belong to a Course. `qb.write` on a bank passes for an
 `author` of any Run in that Course, or `author` at Course or Org scope
@@ -1633,7 +1693,7 @@ The Job's result carries the new `question_bank_id` and `version_no`
 | `GET /users/me/enrolments` | The caller's Enrolments | Signed in | None |
 | `GET /enrolments/{id}` | One Enrolment | Owner | None |
 | `POST /enrolments/{id}/withdraw` | Withdraw. Flow 4. `200` Enrolment | Owner | `Idempotency-Key` (optional) |
-| `GET /enrolments/{id}/progress` | All Progress rows | Owner | None |
+| `GET /enrolments/{id}/progress` | Progress rows, paged (at most one per item) | Owner | None |
 | `PUT /enrolments/{id}/progress/{item_id}` | `{state, last_position}`. `200` Progress | Owner, with `content.read_enrolled` on the Run | None _(assumed, see below)_ |
 | `GET /enrolments/{id}/certificate` | The Certificate | Owner, with `certificate.read_own` on the Run | None |
 
@@ -1771,3 +1831,9 @@ proposed, for review.
     `run.restore` (it had `run.takedown` only). `GET /jobs/{id}` for a
     `qb.build` Job passes for its creator or `qb.write` on its Course. New
     calls `POST /roles` (needs `role.update`) and `GET /role-grants/{id}`.
+23. **Pagination limits.** _Decided._ The progress list is paged, and the
+    Enrolment carries `progress_summary` for a progress bar. There are no
+    counts. `page_size_max` can only lower a ceiling of 100. Depth caps apply
+    to every caller (`anonymous_result_cap`, `signed_in_result_cap`). The
+    permission `query.unbounded` lifts them, scoped, audited, and needing
+    `auth_time` within `unbounded_max_age`. Cursors are signed.

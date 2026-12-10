@@ -110,8 +110,9 @@ _(proposed)_
 - Suspending a Run or narrowing its access removes the public copy and purges
   the CDN cache. This is audited.
 - Public content holds no personal data and no answer keys.
-- Other content is gated: short-lived signed URLs, only for items whose
-  `starts_at` has passed.
+- Other content is gated: served from a separate content host with a
+  path-scoped cookie, and checked file by file with the API (api.md flow 3).
+  No S3 URL reaches the client. Only items whose `starts_at` has passed.
 - This stays switchable to another edge provider: no Workers logic, plain
   cache rules.
 

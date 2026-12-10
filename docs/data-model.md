@@ -93,9 +93,9 @@ Types are indicative. Every table also has `id` (UUID), `created_at` and
 | Field                 | Type        | Notes                                                        |
 |-----------------------|-------------|--------------------------------------------------------------|
 | `oidc_subject`        | text, unique| Identity from the OIDC provider (decision 3)                 |
-| `legal_name`          | text        | The name returned by OIDC, taken at on-boarding. Locked after on-boarding (decision 4). See note 3 |
-| `date_of_birth`       | date        | Locked after on-boarding (decision 4)                        |
-| `is_minor`            | boolean     | Derived from DOB. Recomputed, never hand-set                 |
+| `legal_name`          | text, null  | The name returned by OIDC, taken at on-boarding. Null until on-boarding finishes. Locked after on-boarding (decision 4). See note 3 |
+| `date_of_birth`       | date, null  | Null until on-boarding finishes. Locked after on-boarding (decision 4) |
+| `is_minor`            | boolean, null | Derived from DOB. Null until on-boarding finishes. Recomputed, never hand-set |
 | `apaar_abc_id`        | text, null  | Optional (decision 3). Format and validation to confirm      |
 | `identity_locked_at`  | timestamptz, null | Set when the on-boarding window closes                 |
 | `onboarding_ends_at`  | timestamptz | End of the "hot" window                                      |
@@ -186,6 +186,7 @@ Rules:
 | `platform_admin` | platform | `setting.update`, `role.update`, `run.takedown` and `run.restore` anywhere (`run.restore` _proposed, api.md section 7 item 22_), `user.suspend`, `user.correct_identity` (audited, with a reason), `user.read`, `role.read`, `role.grant:org_admin`, `role.grant:platform_admin` |
 | `log_auditor` | platform, org, run | `audit.read` (read-only). Needed for CERT-In log duty. Renamed from `auditor` to avoid confusion with `run_auditor` _(assumed)_ |
 | `privacy_officer` | platform | `consent.read`, `erasure.process`, `incident.manage` (DPDP workflows), `user.read` |
+| `unbounded_reader` | platform, org, run | `query.unbounded`: exempt from the page maximum and depth caps, audited as `query.unbounded` _(assumed; api.md section 1)_ |
 
 **Where each permission is used.** The API (see [api.md](api.md)) checks
 `content.read`, `content.read_enrolled` and `preview.read` in the read table
@@ -582,8 +583,8 @@ after 30 days _(assumed)_. Limits are platform settings: `upload_max_bytes`,
 | `actor_user_id`| FK User, null | Null for system events                                  |
 | `action`       | text        | Dotted lowercase `noun.verb`, from the one enum in api.md section 3. For example `user.login`, `role.grant`, `run.submit`, `run.approve` |
 | `object_type`, `object_id` | text, UUID |                                          |
-| `client_ip`    | inet        | Real client IP read from the trusted edge header (decision 8) |
-| `request_id`   | text        | Ties to origin and edge logs                              |
+| `client_ip`    | inet, null  | Real client IP read from the trusted edge header (decision 8). Null for system events |
+| `request_id`   | text, null  | Ties to origin and edge logs. Null for system events      |
 | `detail`       | jsonb       | No secrets and no unnecessary personal data               |
 | `org_id`       | FK Org, null | Set at INSERT from the event's target                    |
 | `run_id`       | FK Run, null | Set at INSERT from the event's target                    |
@@ -596,7 +597,7 @@ Platform-admin settings that we expect to change, held as data.
 
 | Field          | Type        | Notes                                                      |
 |----------------|-------------|------------------------------------------------------------|
-| `key`          | text, unique| For example `item_id_format`, `email_pattern`, `onboarding_window`, `upload_max_bytes`, `upload_part_size`, `upload_expiry`, `consent_notices` _(assumed: the current notice per consent purpose)_ |
+| `key`          | text, unique| For example `item_id_format`, `email_pattern`, `onboarding_window`, `upload_max_bytes`, `upload_part_size`, `upload_expiry`, `page_size_max`, `anonymous_result_cap`, `signed_in_result_cap`, `unbounded_max_age`, `consent_notices` _(assumed: the current notice per consent purpose)_ |
 | `value`        | jsonb       | For example `{"widths": [3, 3, 2], "radix": 16}`. `email_pattern` is one platform-wide pattern. For a few Orgs, join their patterns with `|` |
 | `updated_by`   | FK User     | A platform admin                                           |
 
@@ -695,9 +696,11 @@ Carried over from v1.
 
 **Content access**
 - All buckets are private. There are two paths:
-  - **Gated:** learners, and `run_auditor`s of `closed` or non-`all` Runs, get
-    short-lived signed URLs, and only for items whose `starts_at` has passed
-    _(assumed)_.
+  - **Gated:** learners, and `run_auditor`s of `closed` or non-`all` Runs, start
+    at a URL on a separate content host, which sets a path-scoped cookie. A
+    reverse proxy checks each file with the API and streams it from private
+    S3. No S3 URL reaches the client. Only items whose `starts_at` has passed
+    are served _(assumed)_. See [api.md](api.md) flow 3.
   - **Public, via CDN:** a Run with `access_mode` `open` or `preview` and
     `access_audience` `all` (and the teasers of every Run) is published by a
     worker to a separate public prefix, `public/runs/<run_id>/<rev_no>/`. The
@@ -715,7 +718,10 @@ Carried over from v1.
 - Question banks and answer keys are never served to learners or the CDN.
 
 **Deletion and retention**
-- Erase or anonymise User fields on request. Keep AuditEvent rows for the
+- Erase or anonymise User fields on request. The User row itself is never
+  deleted, because a later audit may show malicious behaviour: status becomes
+  `erased`, personal fields are scrubbed, and `oidc_subject` stays
+  _(decided in review; needs legal review under DPDP)_. Keep AuditEvent rows for the
   retention period with `actor_user_id` as an opaque key _(assumed)_. After
   retention, purge. Needs legal review.
 - Forum posts by an erased user are anonymised, not deleted _(assumed)_.

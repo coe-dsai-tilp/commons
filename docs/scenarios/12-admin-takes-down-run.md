@@ -20,7 +20,7 @@
    at the Run's Org, or at platform level, passes.
 3. The Run's `status` becomes `suspended`. It is no longer current, and drops
    from the catalogue and the Course page.
-4. New attempts, forum posts and signed-URL requests are blocked.
+4. New attempts, forum posts and content-host requests are blocked.
 5. If a public copy exists, a worker deletes
    `public/runs/<run_id>/<rev_no>/` and purges the CDN cache.
 6. Learners are told by email, minimally, that the Run is paused.

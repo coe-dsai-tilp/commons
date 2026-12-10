@@ -3,7 +3,7 @@
   "info": {
     "title": "Commons MOOC platform API",
     "version": "1.0.0-draft",
-    "description": "HTTP API of the Commons MOOC platform, served at `/api/v1`.\n\n**Status: draft.** Every endpoint of `docs/api.md` section 5 is described,\nexcept the internal gated-auth endpoint of flow 3, which is not public. Open\npoints are in `docs/notes/api-json-assumptions.md`.\n\n**Operation extensions.** `x-permission` gives the permission the call checks,\nas in api.md section 5. `x-idempotency` is `optional-key` (takes an optional\n`Idempotency-Key`), `safe` (read-only) or `idempotent` (safe to retry as is).\n`x-if-match` is `required` when the call needs `If-Match`, else `none`.\n\n**Sources.** `docs/api.md` is the authority for paths, bodies, headers, status\ncodes, permissions, problem types, enums and flows. `docs/data-model.md` is the\nauthority for entity fields, types and enums. Choices the documents leave open\nare listed in `docs/notes/api-json-assumptions.md`.\n\n**Format.** JSON (`application/json`) in and out. `PATCH` takes JSON Merge Patch\n(`application/merge-patch+json`, RFC 7396). Errors are RFC 9457 problem details\n(`application/problem+json`). Field names are `snake_case`.\n\n**Time.** Output instants are ISO 8601 with the IST offset `+05:30`. Input must\ncarry an explicit offset (`Z` and others are accepted and converted); input\nwithout one gets `422 validation`. Dates are `YYYY-MM-DD`. Durations are ISO\n8601 (`PT15M`).\n\n**Ids.** UUIDs in lowercase. A Course is addressed by UUID or `slug`, a Run by\nUUID or `ccc-rrr`, an item by `ccc-rrr-ii`, a role by `name`, a setting by\n`key`. A reference to another object is an object (`{\"id\": ...}`) in\nresponses and a scalar id in request bodies.\n\n**Pagination.** Collections are paged with an opaque `cursor` and `limit`\n(default 20, maximum 100). Pages are `{\"items\": [...], \"next_cursor\": ...}`;\n`next_cursor` is null on the last page. There are no totals.\n\n**Search.** `POST .../search` takes `{\"filter\", \"sort\", \"limit\", \"cursor\"}`.\nFilters support equality, `{\"in\": [...]}`, ranges (`gte`, `lte`, `gt`, `lt`)\nand `q`. A leading `-` in `sort` means descending. An unknown field or\noperator gets `422 validation`.\n\n**Concurrency.** Users (own), Orgs, Courses, Runs, Roles and Settings carry a\nstrong `ETag`. `PATCH` and `PUT` on them need `If-Match`: `428` when missing,\n`412` when stale. State actions take no `If-Match`.\n\n**Retries.** Create, Job-starting and action `POST`s take an optional\n`Idempotency-Key` (a client UUID, caller-scoped, kept 24 hours). Reuse with a\ndifferent body gets `422 idempotency-key-reuse`; a retry while the first is in\nflight gets `409 idempotency-in-progress`.\n\n**Request ids.** Every response carries `X-Request-Id`. A client value of 8 to\n64 characters of `[A-Za-z0-9_-]` is kept; any other is replaced.\n\n**Authentication and permissions.** Tokens come from the platform's OIDC\nissuer (authorization code flow with PKCE) and are sent as `Authorization:\nBearer <JWT>`. OAuth scopes are not used: every security requirement lists no\nscopes. Access is decided per call by the caller's role grants, which give\npermissions at a scope (run, course, org, platform; a grant at a containing\nscope applies). The permission each operation checks is given in its\ndescription and in `x-permission`. Calls that allow anonymous callers list an\nempty requirement `{}`. A resource the caller may not see gets `404`, never\n`403`.\n\n**Placeholders.** The server URL, the problem type base\n`https://commons.example/problems/`, the OIDC discovery URL, the contact and\nthe licence are placeholders, fixed before release.\n",
+    "description": "HTTP API of the Commons MOOC platform, served at `/api/v1`.\n\n**Status: draft.** Every endpoint of `docs/api.md` section 5 is described,\nexcept the internal gated-auth endpoint of flow 3, which is not public. Open\npoints are in `docs/notes/api-json-assumptions.md`.\n\n**Operation extensions.** `x-permission` gives the permission the call checks,\nas in api.md section 5. `x-idempotency` is `optional-key` (takes an optional\n`Idempotency-Key`), `safe` (read-only) or `idempotent` (safe to retry as is).\n`x-if-match` is `required` when the call needs `If-Match`, else `none`.\n\n**Sources.** `docs/api.md` is the authority for paths, bodies, headers, status\ncodes, permissions, problem types, enums and flows. `docs/data-model.md` is the\nauthority for entity fields, types and enums. Choices the documents leave open\nare listed in `docs/notes/api-json-assumptions.md`.\n\n**Format.** JSON (`application/json`) in and out. `PATCH` takes JSON Merge Patch\n(`application/merge-patch+json`, RFC 7396). Errors are RFC 9457 problem details\n(`application/problem+json`). Field names are `snake_case`.\n\n**Time.** Output instants are ISO 8601 with the IST offset `+05:30`. Input must\ncarry an explicit offset (`Z` and others are accepted and converted); input\nwithout one gets `422 validation`. Dates are `YYYY-MM-DD`. Durations are ISO\n8601 (`PT15M`).\n\n**Ids.** UUIDs in lowercase. A Course is addressed by UUID or `slug`, a Run by\nUUID or `ccc-rrr`, an item by `ccc-rrr-ii`, a role by `name`, a setting by\n`key`. A reference to another object is an object (`{\"id\": ...}`) in\nresponses and a scalar id in request bodies.\n\n**Pagination.** Collections are paged with an opaque `cursor` and `limit`\n(default 20, maximum `page_size_max`, at most 100). Pages are\n`{\"items\": [...], \"next_cursor\": ...}`; `next_cursor` is null on the last page.\nThere are no totals. Cursors are signed. One query returns at most\n`anonymous_result_cap` rows (anonymous) or `signed_in_result_cap` rows over\nall its pages; then `truncated` is true. A caller with `query.unbounded` is\nexempt, is audited, and needs a recent sign-in (`unbounded_max_age`).\n\n**Search.** `POST .../search` takes `{\"filter\", \"sort\", \"limit\", \"cursor\"}`.\nFilters support equality, `{\"in\": [...]}`, ranges (`gte`, `lte`, `gt`, `lt`)\nand `q`. A leading `-` in `sort` means descending. An unknown field or\noperator gets `422 validation`.\n\n**Concurrency.** Users (own), Orgs, Courses, Runs, Roles and Settings carry a\nstrong `ETag`. `PATCH` and `PUT` on them need `If-Match`: `428` when missing,\n`412` when stale. State actions take no `If-Match`.\n\n**Retries.** Create, Job-starting and action `POST`s take an optional\n`Idempotency-Key` (a client UUID, caller-scoped, kept 24 hours). Reuse with a\ndifferent body gets `422 idempotency-key-reuse`; a retry while the first is in\nflight gets `409 idempotency-in-progress`.\n\n**Request ids.** Every response carries `X-Request-Id`. A client value of 8 to\n64 characters of `[A-Za-z0-9_-]` is kept; any other is replaced.\n\n**Authentication and permissions.** Tokens come from the platform's OIDC\nissuer (authorization code flow with PKCE) and are sent as `Authorization:\nBearer <JWT>`. OAuth scopes are not used: every security requirement lists no\nscopes. Access is decided per call by the caller's role grants, which give\npermissions at a scope (run, course, org, platform; a grant at a containing\nscope applies). The permission each operation checks is given in its\ndescription and in `x-permission`. Calls that allow anonymous callers list an\nempty requirement `{}`. A resource the caller may not see gets `404`, never\n`403`.\n\n**Placeholders.** The server URL, the problem type base\n`https://commons.example/problems/`, the OIDC discovery URL, the contact and\nthe licence are placeholders, fixed before release.\n",
     "contact": {
       "name": "Placeholder: the API owners, to be named before release"
     },
@@ -6851,7 +6851,12 @@
                       "joined_rev": 3,
                       "source": "self",
                       "created_at": "2026-12-09T15:15:00+05:30",
-                      "updated_at": "2026-12-09T15:15:00+05:30"
+                      "updated_at": "2026-12-09T15:15:00+05:30",
+                      "progress_summary": {
+                        "done": 14,
+                        "in_progress": 2,
+                        "total": 40
+                      }
                     }
                   }
                 }
@@ -6972,7 +6977,12 @@
                           "joined_rev": 2,
                           "source": "self",
                           "created_at": "2026-12-09T15:15:00+05:30",
-                          "updated_at": "2026-12-09T15:15:00+05:30"
+                          "updated_at": "2026-12-09T15:15:00+05:30",
+                          "progress_summary": {
+                            "done": 14,
+                            "in_progress": 2,
+                            "total": 40
+                          }
                         }
                       ],
                       "next_cursor": null
@@ -7126,7 +7136,12 @@
                       "joined_rev": 2,
                       "source": "self",
                       "created_at": "2026-12-09T15:15:00+05:30",
-                      "updated_at": "2026-12-09T15:15:00+05:30"
+                      "updated_at": "2026-12-09T15:15:00+05:30",
+                      "progress_summary": {
+                        "done": 14,
+                        "in_progress": 2,
+                        "total": 40
+                      }
                     }
                   }
                 }
@@ -8432,6 +8447,7 @@
           "https://commons.example/problems/onboarding-required",
           "https://commons.example/problems/email-not-allowed",
           "https://commons.example/problems/user-suspended",
+          "https://commons.example/problems/user-erased",
           "https://commons.example/problems/identity-locked",
           "https://commons.example/problems/invalid-transition",
           "https://commons.example/problems/item-ids-in-use",
@@ -8455,7 +8471,7 @@
           "https://commons.example/problems/rate-limited",
           "https://commons.example/problems/internal"
         ],
-        "description": "The stable problem `type`: the fixed base `https://commons.example/problems/` (a placeholder, fixed before release) plus a suffix. Clients branch on it, never on `title` or `detail`. New types may be added inside a version; clients treat an unknown type as other.\n\n| Suffix | Status | When |\n|---|---|---|\n| `malformed-request` | 400 | The body is not valid JSON, or a header is malformed. |\n| `validation` | 422 | The body or query fails validation. `errors` lists `{pointer, message}`. |\n| `unauthenticated` | 401 | No token, or the token is invalid or expired. |\n| `forbidden` | 403 | Signed in, the resource is visible, but the permission is missing. |\n| `not-found` | 404 | The resource does not exist, or the caller may not see it. |\n| `unsupported-media-type` | 415 | The request `Content-Type` is not one the endpoint takes. |\n| `onboarding-required` | 403 | On-boarding is not finished, and the call needs it. |\n| `email-not-allowed` | 403 | The OIDC email does not match `email_pattern`, or is not verified. |\n| `user-suspended` | 403 | The caller's User is suspended. |\n| `identity-locked` | 409 | An identity field was changed after the lock. |\n| `invalid-transition` | 409 | The Run is not in a state that allows this action. For `approve` with unmet preconditions, `missing` lists them. |\n| `item-ids-in-use` | 409 | A revision would drop item ids already used. Lists `item_ids`. Arrives as the `problem` of a failed `revision.build` Job. |\n| `enrolment-closed` | 409 | Outside the enrolment window. |\n| `run-full` | 409 | The Run has reached `capacity`. |\n| `already-enrolled` | 409 | An active Enrolment exists. |\n| `minor-enrolment-blocked` | 403 | The User is a minor (`is_minor`). Minors cannot enrol until the guardian model exists. |\n| `enrolment-required` | 403 | The item needs `content.read_enrolled` (an enrolment). |\n| `sign-in-required` | 401 | The item is readable once signed in. |\n| `not-yet-available` | 403 | The item's `starts_at` has not passed. Carries `available_from`. |\n| `upload-too-large` | 413 | The declared `size_bytes` exceeds `upload_max_bytes`, or a part body exceeds `part_size`. |\n| `digest-mismatch` | 422 | A part's bytes do not match its `Content-Digest`. |\n| `upload-closed` | 409 | The upload is `expired` or `aborted`. |\n| `upload-incomplete` | 409 | `complete` was called with parts missing (lists `missing_parts`), or a revision names an upload that is still `open`. |\n| `upload-unusable` | 409 | The upload is already used by a Job, belongs to another Run or Course, or is a bank upload named in a revision (or the reverse). |\n| `precondition-required` | 428 | `If-Match` is missing on a call that needs it. |\n| `precondition-failed` | 412 | `If-Match` does not match the current `ETag`. |\n| `idempotency-key-reuse` | 422 | The same `Idempotency-Key` came with a different body. |\n| `idempotency-in-progress` | 409 | A request with the same `Idempotency-Key` is still being processed. |\n| `reauthentication-required` | 401 | The token's `auth_time` is older than the call allows. Carries `WWW-Authenticate: Bearer error=\"insufficient_user_authentication\", max_age=300` (RFC 9470). |\n| `rate-limited` | 429 | Carries `Retry-After`. |\n| `internal` | 500 | Unexpected. Only the `request_id` is useful. |"
+        "description": "The stable problem `type`: the fixed base `https://commons.example/problems/` (a placeholder, fixed before release) plus a suffix. Clients branch on it, never on `title` or `detail`. New types may be added inside a version; clients treat an unknown type as other.\n\n| Suffix | Status | When |\n|---|---|---|\n| `malformed-request` | 400 | The body is not valid JSON, or a header is malformed. |\n| `validation` | 422 | The body or query fails validation. `errors` lists `{pointer, message}`. |\n| `unauthenticated` | 401 | No token, or the token is invalid or expired. |\n| `forbidden` | 403 | Signed in, the resource is visible, but the permission is missing. |\n| `not-found` | 404 | The resource does not exist, or the caller may not see it. |\n| `unsupported-media-type` | 415 | The request `Content-Type` is not one the endpoint takes. |\n| `onboarding-required` | 403 | On-boarding is not finished, and the call needs it. |\n| `email-not-allowed` | 403 | The OIDC email does not match `email_pattern`, or is not verified. |\n| `user-suspended` | 403 | The caller's User is suspended. |\n| `user-erased` | 410 | The User was erased. Returned to the erased User's own calls and to any `org_admin` who addresses them. Others get `404`. |\n| `identity-locked` | 409 | An identity field was changed after the lock. |\n| `invalid-transition` | 409 | The Run is not in a state that allows this action. For `approve` with unmet preconditions, `missing` lists them. |\n| `item-ids-in-use` | 409 | A revision would drop item ids already used. Lists `item_ids`. Arrives as the `problem` of a failed `revision.build` Job. |\n| `enrolment-closed` | 409 | Outside the enrolment window. |\n| `run-full` | 409 | The Run has reached `capacity`. |\n| `already-enrolled` | 409 | An active Enrolment exists. |\n| `minor-enrolment-blocked` | 403 | The User is a minor (`is_minor`). Minors cannot enrol until the guardian model exists. |\n| `enrolment-required` | 403 | The item needs `content.read_enrolled` (an enrolment). |\n| `sign-in-required` | 401 | The item is readable once signed in. |\n| `not-yet-available` | 403 | The item's `starts_at` has not passed. Carries `available_from`. |\n| `upload-too-large` | 413 | The declared `size_bytes` exceeds `upload_max_bytes`, or a part body exceeds `part_size`. |\n| `digest-mismatch` | 422 | A part's bytes do not match its `Content-Digest`. |\n| `upload-closed` | 409 | The upload is `expired` or `aborted`. |\n| `upload-incomplete` | 409 | `complete` was called with parts missing (lists `missing_parts`), or a revision names an upload that is still `open`. |\n| `upload-unusable` | 409 | The upload is already used by a Job, belongs to another Run or Course, or is a bank upload named in a revision (or the reverse). |\n| `precondition-required` | 428 | `If-Match` is missing on a call that needs it. |\n| `precondition-failed` | 412 | `If-Match` does not match the current `ETag`. |\n| `idempotency-key-reuse` | 422 | The same `Idempotency-Key` came with a different body. |\n| `idempotency-in-progress` | 409 | A request with the same `Idempotency-Key` is still being processed. |\n| `reauthentication-required` | 401 | The token's `auth_time` is older than the call allows. Carries `WWW-Authenticate: Bearer error=\"insufficient_user_authentication\", max_age=300` (RFC 9470). |\n| `rate-limited` | 429 | Carries `Retry-After`. |\n| `internal` | 500 | Unexpected. Only the `request_id` is useful. |"
       },
       "UserRef": {
         "type": "object",
@@ -10739,6 +10755,33 @@
           "source": {
             "$ref": "#/components/schemas/EnrolmentSource"
           },
+          "progress_summary": {
+            "type": "object",
+            "description": "Counts computed from the Progress rows, for a progress bar.",
+            "required": [
+              "done",
+              "in_progress",
+              "total"
+            ],
+            "properties": {
+              "done": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "in_progress": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "total": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0,
+                "description": "Items of the Run."
+              }
+            }
+          },
           "created_at": {
             "$ref": "#/components/schemas/Timestamp"
           },
@@ -11742,6 +11785,10 @@
           },
           "next_cursor": {
             "$ref": "#/components/schemas/CursorOrNull"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when the depth cap for the caller ended the list. `next_cursor` is then null. Absent otherwise."
           }
         }
       },
@@ -11761,6 +11808,10 @@
           },
           "next_cursor": {
             "$ref": "#/components/schemas/CursorOrNull"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when the depth cap for the caller ended the list. `next_cursor` is then null. Absent otherwise."
           }
         }
       },
@@ -11810,6 +11861,10 @@
           },
           "next_cursor": {
             "$ref": "#/components/schemas/CursorOrNull"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when the depth cap for the caller ended the list. `next_cursor` is then null. Absent otherwise."
           }
         }
       },
@@ -11829,6 +11884,10 @@
           },
           "next_cursor": {
             "$ref": "#/components/schemas/CursorOrNull"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when the depth cap for the caller ended the list. `next_cursor` is then null. Absent otherwise."
           }
         }
       },
@@ -11848,6 +11907,10 @@
           },
           "next_cursor": {
             "$ref": "#/components/schemas/CursorOrNull"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when the depth cap for the caller ended the list. `next_cursor` is then null. Absent otherwise."
           }
         }
       },
@@ -11867,6 +11930,10 @@
           },
           "next_cursor": {
             "$ref": "#/components/schemas/CursorOrNull"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when the depth cap for the caller ended the list. `next_cursor` is then null. Absent otherwise."
           }
         }
       },
@@ -11886,6 +11953,10 @@
           },
           "next_cursor": {
             "$ref": "#/components/schemas/CursorOrNull"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when the depth cap for the caller ended the list. `next_cursor` is then null. Absent otherwise."
           }
         }
       },
@@ -11905,6 +11976,10 @@
           },
           "next_cursor": {
             "$ref": "#/components/schemas/CursorOrNull"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when the depth cap for the caller ended the list. `next_cursor` is then null. Absent otherwise."
           }
         }
       },
@@ -11939,6 +12014,10 @@
           },
           "next_cursor": {
             "$ref": "#/components/schemas/CursorOrNull"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when the depth cap for the caller ended the list. `next_cursor` is then null. Absent otherwise."
           }
         }
       },
@@ -11958,6 +12037,10 @@
           },
           "next_cursor": {
             "$ref": "#/components/schemas/CursorOrNull"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when the depth cap for the caller ended the list. `next_cursor` is then null. Absent otherwise."
           }
         }
       },
@@ -11977,6 +12060,10 @@
           },
           "next_cursor": {
             "$ref": "#/components/schemas/CursorOrNull"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when the depth cap for the caller ended the list. `next_cursor` is then null. Absent otherwise."
           }
         }
       }
@@ -12584,7 +12671,7 @@
       "Limit": {
         "name": "limit",
         "in": "query",
-        "description": "Page size, 1 to 100. Default 20 (assumed).",
+        "description": "Page size, 1 to `page_size_max` (at most 100). Default 20 (assumed). Callers with `query.unbounded` may send a larger value or `all`; see the API description.",
         "schema": {
           "$ref": "#/components/schemas/Limit"
         },
@@ -13233,7 +13320,12 @@
           "joined_rev": 2,
           "source": "self",
           "created_at": "2026-12-09T15:15:00+05:30",
-          "updated_at": "2026-12-09T15:15:00+05:30"
+          "updated_at": "2026-12-09T15:15:00+05:30",
+          "progress_summary": {
+            "done": 14,
+            "in_progress": 2,
+            "total": 40
+          }
         }
       },
       "Progress": {

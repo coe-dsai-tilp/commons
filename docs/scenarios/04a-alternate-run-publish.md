@@ -91,7 +91,8 @@ Superseded by the Run states in [api.md](../api.md), section 5.4: `draft`,
 
 - WCAG 2.1 AA for all content.
 - Store content only in India. No public URLs. Learners get short-lived
-  signed URLs, and only for items whose `starts_at` has passed _(assumed)_.
+  gated content through the content host (api.md flow 3), with no S3 URL, and
+  only for items whose `starts_at` has passed _(assumed)_.
 - Timestamps are `timestamptz` in IST.
 
 ## Where this departs from the data model

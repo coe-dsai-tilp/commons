@@ -44,8 +44,12 @@ UUID or `ccc-rrr`, an item by `ccc-rrr-ii`, a role by `name`, a setting by
 responses and a scalar id in request bodies.
 
 **Pagination.** Collections are paged with an opaque `cursor` and `limit`
-(default 20, maximum 100). Pages are `{"items": [...], "next_cursor": ...}`;
-`next_cursor` is null on the last page. There are no totals.
+(default 20, maximum `page_size_max`, at most 100). Pages are
+`{"items": [...], "next_cursor": ...}`; `next_cursor` is null on the last page.
+There are no totals. Cursors are signed. One query returns at most
+`anonymous_result_cap` rows (anonymous) or `signed_in_result_cap` rows over
+all its pages; then `truncated` is true. A caller with `query.unbounded` is
+exempt, is audited, and needs a recent sign-in (`unbounded_max_age`).
 
 **Search.** `POST .../search` takes `{"filter", "sort", "limit", "cursor"}`.
 Filters support equality, `{"in": [...]}`, ranges (`gte`, `lte`, `gt`, `lt`)
