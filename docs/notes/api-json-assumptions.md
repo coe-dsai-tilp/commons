@@ -97,7 +97,7 @@ choices made, the doc defects, and the validation results.
 
 - Response examples come from the api.md section 3 objects. The `…` placeholders are filled with the fixed example ids, hashes from `h(prefix)` and IST times, and `id`, `created_at` and `updated_at` are added where the schemas need them. The result is frozen in `tools/apigen/objects.json`. _(assumed)_
 - Host placeholders (`<cdn-host>`, `<content-host>`, `https://…`) become `cdn.commons.example` and `content.commons.example`. The certificate `download` URL is on the content host. _(assumed)_
-- In the User example, the platform `run_auditor` grant has `granted_by` set to the User, as `granted_by` is not nullable. _(assumed)_
+- In the User example, the platform `run_auditor` grant has `granted_by` set to the User. `granted_by` is nullable, and null means a system grant (see the decision below). _(assumed)_
 - The `PATCH /users/me` example sets `meta.locale`. api.md names no `meta` key. _(assumed)_
 - Request examples are the section 5 bodies, with ids filled in. Search examples follow section 1. _(assumed)_
 
@@ -119,9 +119,9 @@ choices made, the doc defects, and the validation results.
 - The Job kinds table says `run.purge` follows "narrowing access", but the Run PATCH rules start `run.rebuild_public`. Pick one. _(doc defect)_
 - The section 1 status code table omits 413, which `upload-too-large` uses. Add a row. _(doc defect)_
 - "404 for erased" applies even to the caller's own calls, which is odd for `GET /users/me`. State the intent. _(doc defect)_
-- AuditEvent `object.type` values are not listed, and the object of `audit.search` is unclear. List them. _(doc defect)_
+- (resolved, see below) AuditEvent `object.type` values are not listed, and the object of `audit.search` is unclear. List them. _(doc defect)_
 - The pagination example `/courses/a3f/runs` uses the Course code, which `{course}` does not accept. Use the slug. _(doc defect)_
-- Slugs can collide with path words and ids: `search`, a UUID-like slug, or a slug that matches the Run short form. Reserve them. _(doc defect)_
+- (resolved, see below) Slugs can collide with path words and ids: `search`, a UUID-like slug, or a slug that matches the Run short form. Reserve them. _(doc defect)_
 - A question bank version create takes `note`, but the version object has no `note`. Add it or drop it. _(doc defect)_
 - The question bank 409 rule "upload-unusable otherwise" merges states that the revision rules split into upload-incomplete and upload-closed. Align them. _(doc defect)_
 - The `item-ids-in-use` example has an `instance`, which suggests a synchronous answer, but it only arrives as a Job's `problem`. Say so. _(doc defect)_
@@ -132,18 +132,22 @@ choices made, the doc defects, and the validation results.
 - The meaning of `archive=true` on the Run list is not defined. Define it. _(doc defect)_
 - The OAS 3.2.0 text names a 3.1 dialect id; 3.2.1 fixes it. This is a spec defect, not a design doc defect, noted for the record. _(doc defect)_
 - Section 2 lists the anonymous reads but leaves out `GET /courses/{course}/runs/{rrr}` and `GET /runs/{run}/items/{item_id}/files`. Name them. _(doc defect)_
-- data-model.md makes `role_grant.granted_by` a plain FK, but the platform `run_auditor` grant of flow 1 is made by the system. Say whether it is null or the User. _(doc defect)_
-- No problem type is given for suspending a User who is already suspended, or unsuspending one who is not. Pick one, for example `409 invalid-transition`. _(doc defect)_
+- (resolved, see below) data-model.md makes `role_grant.granted_by` a plain FK, but the platform `run_auditor` grant of flow 1 is made by the system. Say whether it is null or the User. _(doc defect)_
+- (resolved, see below) No problem type is given for suspending a User who is already suspended, or unsuspending one who is not. Pick one, for example `409 invalid-transition`. _(doc defect)_
 - api.md section 5.4 gives `run.takedown, run.restore` in one Permission cell for two calls. The cross-check pairs them in order. Consider one row per call. _(doc defect)_
 - The section 3 examples use `…` placeholders and trim `id`, `created_at` and `updated_at`, so none validates as is. That is fine for prose, but the file had to fill them in. _(doc defect)_
 
-**Decided in review after this list was written** (api.md section 7 point 23 and the sections named):
+**Decided in review after this list was written** (api.md section 7 points 23 to 27 and the sections named):
 - Access changes use one Job, `run.rebuild_public`. `run.purge` is for suspend only.
 - `archive=true` on the Run list returns every visible Run, current and past, newest first.
 - The progress list is paged. The Enrolment carries `progress_summary`. There are no counts and no `get_count`.
 - Pagination limits: `page_size_max` (at most 100), depth caps `anonymous_result_cap` and `signed_in_result_cap`, signed cursors, and the exemption `query.unbounded` (scoped, audited, needs `auth_time` within `unbounded_max_age`).
+- Reserved slugs: a Course `slug` follows the format rule in api.md section 1 and must not be on the reserved list. The list is the `reserved_slugs` platform setting, on top of a fixed minimum list. Refusals are `422 validation`.
+- `granted_by` on a role grant is nullable. Null means the system granted it, as with the platform `run_auditor` grant at first login. This matches AuditEvent, where a null actor means a system action.
 - Erased Users get `410 user-erased` on their own calls and from `org_admin`. Others get `404`. The User row is never deleted.
+- Wrong state: `invalid-transition` (409) applies to any resource. `suspend` needs `active`, `unsuspend` needs `suspended`. A User in `erasure_pending` gets `409` on both. An `erased` User keeps the `410 user-erased` and `404` rule. (api.md section 7 point 26.)
 - `limit=all` for `query.unbounded` holders is not in `api.json`, which types `limit` as an integer. The description says so.
+- AuditEvent `object.type` is a closed enum (twelve values), and `object` is null for `audit.search` and `query.unbounded`. `granted_by` on a role grant is nullable, as in point 25. The enum is in `schemas.py`; the generator is not rerun. (api.md section 7 point 27.)
 
 ## Tools and results
 

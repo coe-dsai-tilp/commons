@@ -27,11 +27,11 @@ PATH_PARAMS = {
 ID_PARAMS = [("/users/me/notices/", "NoticeId"), ("/users/", "UserId"), ("/role-grants/", "GrantId"),
              ("/orgs/", "OrgId"), ("/uploads/", "UploadId"), ("/jobs/", "JobId"), ("/enrolments/", "EnrolmentId")]
 
-STATUS_RESPONSE = {400: "BadRequest", 403: "Forbidden", 404: "NotFound", 412: "PreconditionFailed",
+STATUS_RESPONSE = {400: "BadRequest", 403: "Forbidden", 404: "NotFound", 412: "PreconditionFailed", 410: "Gone",
                    413: "ContentTooLarge", 415: "UnsupportedMediaType", 422: "UnprocessableContent",
                    428: "PreconditionRequired", 429: "TooManyRequests", 500: "InternalError"}
 STATUS_TEXT = {400: "Bad request", 401: "Not signed in, or a sign-in is needed", 403: "Forbidden", 404: "Not found",
-               409: "Conflict", 412: "Precondition failed", 413: "Content too large", 415: "Unsupported media type",
+               409: "Conflict", 410: "Gone", 412: "Precondition failed", 413: "Content too large", 415: "Unsupported media type",
                422: "Unprocessable content", 428: "Precondition required", 429: "Too many requests", 500: "Internal error"}
 
 PATHS = {}
@@ -279,7 +279,8 @@ def build_paths():
         op("POST", "/users/{id}/" + action, oid, "Users", summ, "`user.suspend`", txt, idem="optional-key",
            body=json_body(S("Reason"), {"reason": ("A reason", reason)}),
            responses={"200": ok(200, "The User.", S("User"),
-                                dict(obj("User"), status="suspended" if action == "suspend" else "active"))})
+                                dict(obj("User"), status="suspended" if action == "suspend" else "active"))},
+           extra=[(409, "invalid-transition"), (410, "user-erased")])
     op("POST", "/users/{id}/identity-correction", "correctUserIdentity", "Users", "Correct locked identity fields",
        "`user.correct_identity`",
        "Change locked fields, with a reason; at least one field besides `reason`. Audited (`user.identity_correct`, old and new values). "
@@ -428,12 +429,12 @@ def build_paths():
     op("POST", "/courses/{course}/runs", "createRun", "Runs", "Create a Run",
        "`run.create`",
        "Create a `draft` Run and allocate its `code`. The creator gets `author` and `course_moderator` on it. Only `name` is required; "
-       "absent fields are null and `access_mode` defaults to `closed` (assumed). `Location` is `/api/v1/runs/{short}`.",
+       "absent fields are null and `access_mode` defaults to `closed` (assumed). `Location` is `/api/v1/runs/{short}`. A Job `repo.create` makes the forge repository, empty or copied from `fork_of`.",
        idem="optional-key",
        body=json_body(S("RunCreate"), {"run": ("A Jan 2027 Run", {
            "name": "Jan 2027 batch", "starts_at": "2027-01-10T09:00:00+05:30", "ends_at": "2027-04-10T23:59:00+05:30",
            "enrol_opens_at": "2026-12-15T09:00:00+05:30", "enrol_closes_at": "2027-01-20T23:59:00+05:30",
-           "capacity": None, "access_mode": "closed", "access_audience": None, "certificate_rules": None, "meta": {}})}),
+           "capacity": None, "access_mode": "closed", "access_audience": None, "certificate_rules": None, "meta": {}, "fork_of": None})}),
        responses={"201": ok(201, "The `draft` Run.", S("Run"), draft, headers=["Location", "ETag"])})
     op("GET", "/runs/{run}", "getRun", "Runs", "Read a Run",
        "Visible Runs",
@@ -542,8 +543,7 @@ def build_paths():
        idem="optional-key",
        body=json_body(S("RevisionCreate"), {
            "bundle": ("A bundle revision", {"kind": "bundle", "upload_id": UPLOAD, "note": "Week 3 videos", "question_bank_id": None}),
-           "forge": ("A forge revision", {"kind": "forge", "source_repo": "https://forge.commons.example/iiex/intro-signals",
-                                          "source_commit": rev["source_commit"], "note": "Week 3 notes", "question_bank_id": None}),
+           "forge": ("A forge revision", {"kind": "forge", "source_commit": rev["source_commit"], "note": "Week 3 notes", "question_bank_id": None}),
            "schedule": ("A schedule-only revision", {"kind": "schedule", "schedule": {"a3f-0b2-07": {
                "starts_at": "2027-01-17T09:00:00+05:30", "ends_at": "2027-01-31T23:59:00+05:30"}},
                "note": "Extend quiz 1 deadline"})}),

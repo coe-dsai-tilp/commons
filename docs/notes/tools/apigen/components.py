@@ -142,6 +142,7 @@ PROBLEM_RESPONSES = {
     "UnprocessableContent": (422, "validation", "The body or the query fails validation. `errors` lists `{pointer, message}`.", "Validation failed", [],
                              {"errors": [{"pointer": "/size_bytes", "message": "must be at least 1"}]}),
     "PreconditionRequired": (428, "precondition-required", "`If-Match` is missing.", "If-Match required", [], {}),
+    "Gone": (410, "user-erased", "The User was erased. Seen by the erased User and by `org_admin`.", "User erased", [], {}),
     "TooManyRequests": (429, "rate-limited", "Rate limited. `Retry-After` says when to retry.", "Too many requests", ["RetryAfter"], {}),
     "InternalError": (500, "internal", "Unexpected error. Only the `request_id` is useful.", "Internal error", [], {}),
 }

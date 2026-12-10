@@ -1091,8 +1091,12 @@
             "description": "Not found. Problem types: `not-found`."
           },
           "409": {
-            "$ref": "#/components/responses/Conflict",
-            "description": "Conflict. Problem types: `idempotency-in-progress`."
+            "$ref": "#/components/responses/InvalidTransition",
+            "description": "Conflict. Problem types: `idempotency-in-progress`, `invalid-transition`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "415": {
             "$ref": "#/components/responses/UnsupportedMediaType",
@@ -1272,8 +1276,12 @@
             "description": "Not found. Problem types: `not-found`."
           },
           "409": {
-            "$ref": "#/components/responses/Conflict",
-            "description": "Conflict. Problem types: `idempotency-in-progress`."
+            "$ref": "#/components/responses/InvalidTransition",
+            "description": "Conflict. Problem types: `idempotency-in-progress`, `invalid-transition`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "415": {
             "$ref": "#/components/responses/UnsupportedMediaType",
@@ -3566,7 +3574,7 @@
       "post": {
         "operationId": "createRun",
         "summary": "Create a Run",
-        "description": "Create a `draft` Run and allocate its `code`. The creator gets `author` and `course_moderator` on it. Only `name` is required; absent fields are null and `access_mode` defaults to `closed` (assumed). `Location` is `/api/v1/runs/{short}`.\n\n**Permission:** `run.create`.",
+        "description": "Create a `draft` Run and allocate its `code`. The creator gets `author` and `course_moderator` on it. Only `name` is required; absent fields are null and `access_mode` defaults to `closed` (assumed). `Location` is `/api/v1/runs/{short}`. A Job `repo.create` makes the forge repository, empty or copied from `fork_of`.\n\n**Permission:** `run.create`.",
         "tags": [
           "Runs"
         ],
@@ -3595,7 +3603,8 @@
                     "access_mode": "closed",
                     "access_audience": null,
                     "certificate_rules": null,
-                    "meta": {}
+                    "meta": {},
+                    "fork_of": null
                   }
                 }
               }
@@ -5502,7 +5511,6 @@
                   "summary": "A forge revision",
                   "dataValue": {
                     "kind": "forge",
-                    "source_repo": "https://forge.commons.example/iiex/intro-signals",
                     "source_commit": "4be1cd487d89c4feb9100e0deb418b337d2082f9",
                     "note": "Week 3 notes",
                     "question_bank_id": null
@@ -8325,6 +8333,8 @@
           "run.purge",
           "run.rebuild_public",
           "run.status_move",
+          "repo.create",
+          "repo.sync_access",
           "certificate.issue",
           "user.erasure",
           "system.identity_lock"
@@ -8471,7 +8481,7 @@
           "https://commons.example/problems/rate-limited",
           "https://commons.example/problems/internal"
         ],
-        "description": "The stable problem `type`: the fixed base `https://commons.example/problems/` (a placeholder, fixed before release) plus a suffix. Clients branch on it, never on `title` or `detail`. New types may be added inside a version; clients treat an unknown type as other.\n\n| Suffix | Status | When |\n|---|---|---|\n| `malformed-request` | 400 | The body is not valid JSON, or a header is malformed. |\n| `validation` | 422 | The body or query fails validation. `errors` lists `{pointer, message}`. |\n| `unauthenticated` | 401 | No token, or the token is invalid or expired. |\n| `forbidden` | 403 | Signed in, the resource is visible, but the permission is missing. |\n| `not-found` | 404 | The resource does not exist, or the caller may not see it. |\n| `unsupported-media-type` | 415 | The request `Content-Type` is not one the endpoint takes. |\n| `onboarding-required` | 403 | On-boarding is not finished, and the call needs it. |\n| `email-not-allowed` | 403 | The OIDC email does not match `email_pattern`, or is not verified. |\n| `user-suspended` | 403 | The caller's User is suspended. |\n| `user-erased` | 410 | The User was erased. Returned to the erased User's own calls and to any `org_admin` who addresses them. Others get `404`. |\n| `identity-locked` | 409 | An identity field was changed after the lock. |\n| `invalid-transition` | 409 | The Run is not in a state that allows this action. For `approve` with unmet preconditions, `missing` lists them. |\n| `item-ids-in-use` | 409 | A revision would drop item ids already used. Lists `item_ids`. Arrives as the `problem` of a failed `revision.build` Job. |\n| `enrolment-closed` | 409 | Outside the enrolment window. |\n| `run-full` | 409 | The Run has reached `capacity`. |\n| `already-enrolled` | 409 | An active Enrolment exists. |\n| `minor-enrolment-blocked` | 403 | The User is a minor (`is_minor`). Minors cannot enrol until the guardian model exists. |\n| `enrolment-required` | 403 | The item needs `content.read_enrolled` (an enrolment). |\n| `sign-in-required` | 401 | The item is readable once signed in. |\n| `not-yet-available` | 403 | The item's `starts_at` has not passed. Carries `available_from`. |\n| `upload-too-large` | 413 | The declared `size_bytes` exceeds `upload_max_bytes`, or a part body exceeds `part_size`. |\n| `digest-mismatch` | 422 | A part's bytes do not match its `Content-Digest`. |\n| `upload-closed` | 409 | The upload is `expired` or `aborted`. |\n| `upload-incomplete` | 409 | `complete` was called with parts missing (lists `missing_parts`), or a revision names an upload that is still `open`. |\n| `upload-unusable` | 409 | The upload is already used by a Job, belongs to another Run or Course, or is a bank upload named in a revision (or the reverse). |\n| `precondition-required` | 428 | `If-Match` is missing on a call that needs it. |\n| `precondition-failed` | 412 | `If-Match` does not match the current `ETag`. |\n| `idempotency-key-reuse` | 422 | The same `Idempotency-Key` came with a different body. |\n| `idempotency-in-progress` | 409 | A request with the same `Idempotency-Key` is still being processed. |\n| `reauthentication-required` | 401 | The token's `auth_time` is older than the call allows. Carries `WWW-Authenticate: Bearer error=\"insufficient_user_authentication\", max_age=300` (RFC 9470). |\n| `rate-limited` | 429 | Carries `Retry-After`. |\n| `internal` | 500 | Unexpected. Only the `request_id` is useful. |"
+        "description": "The stable problem `type`: the fixed base `https://commons.example/problems/` (a placeholder, fixed before release) plus a suffix. Clients branch on it, never on `title` or `detail`. New types may be added inside a version; clients treat an unknown type as other.\n\n| Suffix | Status | When |\n|---|---|---|\n| `malformed-request` | 400 | The body is not valid JSON, or a header is malformed. |\n| `validation` | 422 | The body or query fails validation. `errors` lists `{pointer, message}`. |\n| `unauthenticated` | 401 | No token, or the token is invalid or expired. |\n| `forbidden` | 403 | Signed in, the resource is visible, but the permission is missing. |\n| `not-found` | 404 | The resource does not exist, or the caller may not see it. |\n| `unsupported-media-type` | 415 | The request `Content-Type` is not one the endpoint takes. |\n| `onboarding-required` | 403 | On-boarding is not finished, and the call needs it. |\n| `email-not-allowed` | 403 | The OIDC email does not match `email_pattern`, or is not verified. |\n| `user-suspended` | 403 | The caller's User is suspended. |\n| `user-erased` | 410 | The User was erased. Returned to the erased User's own calls and to any `org_admin` who addresses them. Others get `404`. |\n| `identity-locked` | 409 | An identity field was changed after the lock. |\n| `invalid-transition` | 409 | The resource is not in a state that allows this action. For Runs, `approve` with unmet preconditions also gives `missing`. |\n| `item-ids-in-use` | 409 | A revision would drop item ids already used. Lists `item_ids`. Arrives as the `problem` of a failed `revision.build` Job. |\n| `enrolment-closed` | 409 | Outside the enrolment window. |\n| `run-full` | 409 | The Run has reached `capacity`. |\n| `already-enrolled` | 409 | An active Enrolment exists. |\n| `minor-enrolment-blocked` | 403 | The User is a minor (`is_minor`). Minors cannot enrol until the guardian model exists. |\n| `enrolment-required` | 403 | The item needs `content.read_enrolled` (an enrolment). |\n| `sign-in-required` | 401 | The item is readable once signed in. |\n| `not-yet-available` | 403 | The item's `starts_at` has not passed. Carries `available_from`. |\n| `upload-too-large` | 413 | The declared `size_bytes` exceeds `upload_max_bytes`, or a part body exceeds `part_size`. |\n| `digest-mismatch` | 422 | A part's bytes do not match its `Content-Digest`. |\n| `upload-closed` | 409 | The upload is `expired` or `aborted`. |\n| `upload-incomplete` | 409 | `complete` was called with parts missing (lists `missing_parts`), or a revision names an upload that is still `open`. |\n| `upload-unusable` | 409 | The upload is already used by a Job, belongs to another Run or Course, or is a bank upload named in a revision (or the reverse). |\n| `precondition-required` | 428 | `If-Match` is missing on a call that needs it. |\n| `precondition-failed` | 412 | `If-Match` does not match the current `ETag`. |\n| `idempotency-key-reuse` | 422 | The same `Idempotency-Key` came with a different body. |\n| `idempotency-in-progress` | 409 | A request with the same `Idempotency-Key` is still being processed. |\n| `reauthentication-required` | 401 | The token's `auth_time` is older than the call allows. Carries `WWW-Authenticate: Bearer error=\"insufficient_user_authentication\", max_age=300` (RFC 9470). |\n| `rate-limited` | 429 | Carries `Retry-After`. |\n| `internal` | 500 | Unexpected. Only the `request_id` is useful. |"
       },
       "UserRef": {
         "type": "object",
@@ -9264,7 +9274,15 @@
             "$ref": "#/components/schemas/Scope"
           },
           "granted_by": {
-            "$ref": "#/components/schemas/UserRef"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a system grant, such as the platform run_auditor grant at first login."
           },
           "valid_from": {
             "$ref": "#/components/schemas/Timestamp"
@@ -9999,17 +10017,12 @@
         "description": "A revision built from a forge commit. Built by a worker: `202` with a Job.",
         "required": [
           "kind",
-          "source_repo",
           "source_commit",
           "note"
         ],
         "properties": {
           "kind": {
             "const": "forge"
-          },
-          "source_repo": {
-            "type": "string",
-            "format": "uri"
           },
           "source_commit": {
             "type": "string",
@@ -10885,7 +10898,21 @@
         "properties": {
           "type": {
             "type": "string",
-            "description": "The object's entity type, for example `run`. Values are not enumerated yet."
+            "enum": [
+              "user",
+              "consent",
+              "role_grant",
+              "role",
+              "org",
+              "course",
+              "run",
+              "upload",
+              "question_bank",
+              "enrolment",
+              "certificate",
+              "setting"
+            ],
+            "description": "The entity type the action changes or reads. Closed enum."
           },
           "id": {
             "$ref": "#/components/schemas/Uuid"
@@ -10929,7 +10956,15 @@
             "$ref": "#/components/schemas/AuditAction"
           },
           "object": {
-            "$ref": "#/components/schemas/AuditObject"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuditObject"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The object of the action. Null for audit.search and query.unbounded."
           },
           "org": {
             "anyOf": [
@@ -11222,7 +11257,14 @@
         ],
         "properties": {
           "slug": {
-            "$ref": "#/components/schemas/Slug"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Slug"
+              }
+            ],
+            "maxLength": 40,
+            "pattern": "^[a-z]",
+            "description": "Starts with a letter, 3 to 40 characters. A slug in the fixed reserved list or the `reserved_slugs` setting gets `422 validation`."
           },
           "title": {
             "type": "string",
@@ -11319,6 +11361,13 @@
               "name": {
                 "type": "string",
                 "minLength": 1
+              },
+              "fork_of": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Run id or `ccc-rrr` whose repository is copied into the new one. Needs `repo.read` on it. Null for an empty repository."
               }
             }
           }
@@ -11628,7 +11677,21 @@
             "$ref": "#/components/schemas/AuditActionMatch"
           },
           "object_type": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "user",
+              "consent",
+              "role_grant",
+              "role",
+              "org",
+              "course",
+              "run",
+              "upload",
+              "question_bank",
+              "enrolment",
+              "certificate",
+              "setting"
+            ]
           },
           "object_id": {
             "$ref": "#/components/schemas/Uuid"
@@ -12546,6 +12609,33 @@
                   "status": 428,
                   "instance": "/api/v1/runs/a3f-0b2",
                   "request_id": "01JF1JNWQMS1RT8F20MB1XTKXT"
+                }
+              }
+            }
+          }
+        }
+      },
+      "Gone": {
+        "description": "The User was erased. Seen by the erased User and by `org_admin`.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/XRequestId"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "examples": {
+              "user-erased": {
+                "summary": "User erased",
+                "dataValue": {
+                  "type": "https://commons.example/problems/user-erased",
+                  "title": "User erased",
+                  "status": 410,
+                  "instance": "/api/v1/runs/a3f-0b2",
+                  "request_id": "01JF15X7FKBCSX5VER7S3M3ZE1"
                 }
               }
             }

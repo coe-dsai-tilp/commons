@@ -72,8 +72,15 @@ Run is `ccc-rrr`.
 
 **Patterns.**
 
-- `slug` (Courses, and question bank names):
-  `^[a-z0-9]+(-[a-z0-9]+)*$`, 3 to 64 characters _(assumed)_.
+- Course `slug`: lowercase letters, digits and hyphens, starting with a
+  letter, 3 to 40 characters _(assumed)_. The pattern is
+  `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`. A slug that breaks the rule, or that is on
+  the reserved list, gets `422 validation`. The reserved list is the
+  `reserved_slugs` platform setting, which can only add to a fixed minimum
+  list (`search`, `new`, `me`, `admin`, `api`, `runs`, `items`, `settings`,
+  `courses`, `orgs`). Changing the setting does not rename existing Courses.
+- Question bank names (slug pattern): `^[a-z0-9]+(-[a-z0-9]+)*$`, 3 to 64
+  characters _(assumed)_.
 - Course `code` and Run `code`: 3 lowercase hex digits.
 - Item ids follow the `item_id_format` platform setting. The default is
   `^[0-9a-f]{3}-[0-9a-f]{3}-[0-9a-f]{2}$`. The OpenAPI file states the
@@ -85,7 +92,8 @@ as an embedded reference object, named without `_id`:
 
 | Reference | Shape |
 |-----------|-------|
-| `user` (and `actor`, `by`, `created_by`, `granted_by`, `approved_by`) | `{"id": "…"}` |
+| `user` (and `actor`, `by`, `created_by`, `approved_by`) | `{"id": "…"}` |
+| `granted_by` | `{"id": "…"}`, or `null` for a system grant |
 | `org` | `{"id": "…", "name": "…"}` |
 | `course` | `{"id": "…", "short": "intro-signals", "code": "a3f"}` |
 | `run` | `{"id": "…", "short": "a3f-0b2"}` |
@@ -140,7 +148,7 @@ the `request_id`.
 | `email-not-allowed` | 403 | The OIDC email does not match `email_pattern`, or is not verified |
 | `user-suspended` | 403 | The caller's User is suspended |
 | `identity-locked` | 409 | An identity field was changed after the lock |
-| `invalid-transition` | 409 | The Run is not in a state that allows this action. For `approve` with unmet preconditions, `missing` lists them, for example `["current_rev", "starts_at"]` |
+| `invalid-transition` | 409 | The resource is not in a state that allows this action. For Runs, `approve` with unmet preconditions also gives `missing`, the list of what is not met, for example `["current_rev", "starts_at"]` |
 | `item-ids-in-use` | 409 | A revision would drop item ids already used. Lists `item_ids` |
 | `enrolment-closed` | 409 | Outside the enrolment window |
 | `run-full` | 409 | The Run has reached `capacity` |
@@ -347,7 +355,7 @@ GET /api/v1/courses/intro-signals/runs?limit=20&cursor=eyJrIjoiLi4uIn0
   them in the access token)_. The expected issuer (`iss`) and audience
   (`aud`) come from deployment configuration, not constants in code
   _(assumed: configuration, not an API-editable setting)_.
-- **One issuer.** Users may sign in with GitHub, a self-hosted Forgejo, Google,
+- **One issuer.** Users may sign in with GitHub, Google,
   Microsoft, Amazon or Meta (academic federations included). These do not all
   behave as OIDC providers: GitHub, Amazon and Meta have no standard ID token,
   and `auth_time` and `max_age` support differs. So the API trusts **one
@@ -357,8 +365,8 @@ GET /api/v1/courses/intro-signals/runs?limit=20&cursor=eyJrIjoiLi4uIn0
 - **Broker choice** _(decided in review, subject to the Open point)_. The design
   assumes self-hosted Keycloak: one node for a pilot, two at go-live, the realm
   kept as code, and about Rs 5,000 to 10,000 a month at go-live
-  _(estimate, unverified)_. Forgejo is for authors (a login option and the
-  source of runs), not the issuer: it is not built as an identity provider and
+  _(estimate, unverified)_. Forgejo is for authors (the source of runs) and
+  signs in through the broker. It is not the issuer: it is not built as an identity provider and
   probably lacks `max_age` and `auth_time`. A hosted service such as Auth0
   (free tier of about 25,000 monthly active users) is acceptable for a pilot
   only. **Open:** data residency. Auth0 has no India region to our knowledge,
@@ -577,6 +585,9 @@ Returned with an `ETag`. `external_ref` is shown only to holders of
   "valid_to": null
 }
 ```
+
+`granted_by` is `null` for system grants, such as the platform `run_auditor`
+grant made at first login (flow 1). The example above is a grant made by a User.
 
 The create payload follows the data model's shape
 `{"user": USER_ID, "roles": [ROLE_1, ...]}` plus `scope`. It creates one grant
@@ -863,6 +874,8 @@ Jobs are polled at their `Location` (webhooks are future, section 6).
 | `kind` | Started by | `result` on success |
 |--------|------------|---------------------|
 | `revision.build` | `POST /runs/{run}/revisions` (`bundle`, `forge`) | `{"rev_no": 4}` |
+| `repo.create` | `POST /courses/{course}/runs` | none _(assumed)_ |
+| `repo.sync_access` | Grant, Run status or User status changes (see Forge) | none _(assumed)_ |
 | `qb.build` | `POST /courses/{course}/question-banks/{name}/versions` | `{"question_bank_id": "…", "version_no": 2}` |
 | `run.purge` | `POST /runs/{run}/suspend` | `{"purged": true}` |
 | `run.rebuild_public` | `POST /runs/{run}/restore`, any change of access (narrowing or widening), a new revision of a public Run | `{"rev_no": 4}` |
@@ -890,6 +903,17 @@ Jobs are polled at their `Location` (webhooks are future, section 6).
 
 The timestamp field is `occurred_at`. `actor` is `null` for system events.
 Searches filter on `actor` (a User id).
+
+**Audit `object.type` enum.** Closed. The values are `user`, `consent`,
+`role_grant`, `role`, `org`, `course`, `run`, `upload`, `question_bank`,
+`enrolment`, `certificate` and `setting`. The object is the thing the action
+changes or reads. For example, `revision.append` has the Run, with `rev_no` in
+`detail`, and `qb.append` has the question bank. `audit.search` and
+`query.unbounded` have `object: null`, and `detail` holds the endpoint and the
+filter. Their `org` and `run` are still set when the search is limited to one,
+so scoped auditors can see it. `object_id` is a UUID. For settings and roles,
+which the API addresses by key or name, it is the row's UUID and `detail`
+holds the key or name.
 
 **Audit `action` enum.** Dotted, lowercase, `noun.verb`. The same names are
 used in the data model and the scenarios.
@@ -963,7 +987,7 @@ sequenceDiagram
    window. The window length is a platform setting `onboarding_window` in the
    data model, for example `P7D`.
 2. The `run_auditor` grant at platform scope is created in the same
-   transaction.
+   transaction. Its `granted_by` is `null`, because the system grants it.
 3. `GET /users/me` returns, in `onboarding.consent_notices`, the notice the
    User must see for each consent purpose: its `notice_version` (a commit
    permalink) and `notice_sha256`.
@@ -1063,7 +1087,7 @@ Steps:
 
    ```json
    {"kind": "bundle", "upload_id": "…", "note": "…", "question_bank_id": null}
-   {"kind": "forge", "source_repo": "https://…", "source_commit": "4be1…", "note": "…", "question_bank_id": null}
+   {"kind": "forge", "source_commit": "4be1…", "note": "…", "question_bank_id": null}
    {"kind": "schedule", "schedule": {"a3f-0b2-07": {"starts_at": "…", "ends_at": "…"}}, "note": "…"}
    ```
 
@@ -1109,11 +1133,133 @@ job id, so redelivery is safe. Messages in the dead-letter queue mark their job
 `failed` with problem `internal`. See
 [aws-sqs-pricing-and-gotchas.md](notes/aws-sqs-pricing-and-gotchas.md) for cost.
 
-For a `forge` revision, step 1 and 2 are skipped. The worker fetches the
-commit from the forge, builds the bundle, and records `source_repo`,
-`source_commit` and `bundle_sha256`. The forge must accept the platform's
-OIDC (data model, review decision 8). How the worker authenticates to a
-private repository is left to the forge integration _(open, see section 7)_.
+For a `forge` revision, step 1 and 2 are skipped. The worker checks that
+`source_commit` is a full SHA on a protected branch of the Run's own repository,
+else `422 validation` on the Job. It then builds the bundle and records
+`source_repo`, `source_commit` and `bundle_sha256`.
+
+#### Forge
+
+_(decided in review. Forgejo behaviour is untested.)_ The forge is a
+self-hosted Forgejo, independent of the platform. It signs people in through the
+platform's OIDC.
+
+**Hosting.** In AWS under the same organisation, on the same EC2 instance if
+possible, in its own container with its own database role _(assumed)_. SSH
+listens on port 2222 of a separate network interface, with its own IP and a
+security group that allows SSH only.
+
+**Accounts** are linked on the OIDC subject, never on email or username.
+
+**Layout.** One forge organisation per Course, named `<org_id>-<ccc>`, and one
+private _(assumed)_ repository per Run, named `<rrr>`.
+
+**Bots.** Two, with separate tokens.
+
+- **Worker bot:** not a site administrator. It may create organisations, so it
+  owns each Course organisation. It does the repository work.
+- **Admin bot:** a site administrator, used only for suspension and erasure
+  _(assumed)_.
+
+Each token is a sops secret, accepted only from the worker's network. A leaked
+token reaches everything its bot can: for the worker bot, every Course; for the
+admin bot, the whole forge. Rotation is the only answer. It may be as frequent
+as wanted; making the frequency a setting is future. Bots per Course or per Org
+are future _(assumed)_.
+
+**External access.**
+
+- Web UI: HTTPS, signed in through OIDC.
+- Git: SSH with the author's own key.
+- Blocked at the reverse proxy: the forge API, git over HTTPS and any token
+  credential.
+
+**Roles on a repository.** Authors are added per Run, as collaborators.
+
+| Platform side | Forge side |
+|---------------|------------|
+| `author` on the Run | Write collaborator. Never Admin |
+| `repo_reader` on the Run (granted by an `org_admin`, for example so the author of a new Run can copy an earlier one) | Read collaborator |
+| Run `closed` or `archived` | Write collaborators demoted to Read |
+
+**New repository.** It starts empty, or as a copy of a repository the author can
+read (`fork_of`). A Forgejo fork is not used: the worker clones the origin and
+pushes to a new, empty repository. These details are _(assumed)_:
+
+- The worker checks that the requester can read the origin.
+- It does not mirror, and it does not copy `platform/rev-*` tags.
+- It protects the new repository before adding authors.
+- A retried Job finishes a half-filled repository.
+
+**Fork history.** Each copy is recorded in `fork-history.yaml`, with the same
+entries in a section of `README.md` that the worker maintains. The YAML file is
+the source of truth and is protected from authors _(assumed: protected file
+patterns)_. An entry has the origin repository, source commit, new Run and date,
+and no personal names _(assumed)_. Uploads keep both.
+
+**Branches and tags.** `main`, `release/*` and `hotfix/*` _(names assumed)_ are
+protected: no force-push and no deletion. The worker tags every commit a Run
+revision is built from, as `platform/rev-<rev_no>` _(name assumed)_, and the
+tag is protected.
+
+**Uploads.** A `bundle` upload is committed to the repository by the worker and
+the revision is built from that commit. The worker commits on top of the latest
+head and never force-pushes.
+
+- The upload may delete files and folders. The integrity checks of step 4 and 5
+  still apply.
+- Hard rule: the size limit on uploads.
+- Default rules, which business logic may override: the upload replaces the
+  file tree, and videos do not go into the repository. The worker may change
+  the upload on the way, for example to send videos to S3 instead.
+
+**Direct pushes.** The size and video limits are a directive to authors, not an
+enforced rule, for now. Git LFS is disabled, and authors are told not to use it.
+
+**CI.** No CI runner now. If CI is enabled later, it must be guard-railed.
+
+**Commit identity.** The person is the author, with a no-reply address. The bot
+is the committer.
+
+**Revocation cascade.** The worker applies each change as a `repo.sync_access`
+Job _(name assumed)_. Suspension and erasure use the admin bot.
+
+| Event | Effect on the forge |
+|-------|---------------------|
+| `author` grant ends | Collaborator removed, or kept as Read if a `repo_reader` grant remains |
+| `repo_reader` grant ends | Read collaborator removed |
+| Run `closed` or `archived` | Write demoted to Read |
+| User suspended | All collaborator entries, SSH keys, tokens and sessions removed or disabled |
+| User unsuspended | Collaborator entries restored from grants. The user adds keys again |
+| User erased | As for suspension, and the forge profile is scrubbed. See Erasure below |
+
+OIDC covers web sign-in only, so keys and tokens must be removed explicitly.
+
+**First sign-in.** A user gets a forge account at first sign-in to the forge.
+Access granted before that is synced then: the broker's sign-in event for the
+forge queues `repo.sync_access`, with delayed retries, and a nightly reconcile
+catches the rest _(trigger assumed, untested)_.
+
+**Authors' rights and erasure.** Authors have a right to their content. An
+author's own copy is outside the platform's reach. Law may require consent as
+the terminal condition, which the design already provides for. Handling of
+erasure in the forge is a business decision, deferred. _Assumption and
+fallback:_ access is removed and the profile scrubbed; git history and personal
+forks are left as they are _(assumed)_. We rely on the platform's agility to
+change this.
+
+**Leaked secrets.** A secret pushed into history is removed by manual
+intervention, raised through the grievance flow. There is no automatic removal.
+
+**Backups.** Learners are served from S3, so the forge is not needed for serving.
+It is the only platform-held copy of git history and unbuilt work. Operators
+should back it up periodically, and authors should keep their own clones. S3
+bundles should themselves be protected, for example by versioning _(assumed)_.
+
+**Trial first.** Before the worker is built, try on a real instance: the admin
+bot's actions, copying and file protection, the proxy rules, the second
+interface and port 2222, organisation creation and collaborators _(assumed)_.
+
 
 ### Flow 3. Read resolution
 
@@ -1335,7 +1481,7 @@ Job or acts. "None" means neither.
 | `POST /users/me/notices/{id}/read` | Set `read_at`. `204` | Owner | `Idempotency-Key` (optional) |
 | `POST /users/me/erasure` | Ask for erasure. Sets `erasure_pending`. `202` Job (`user.erasure`) | Signed in | `Idempotency-Key` (optional) |
 | `GET /users/{id}` | Read another User. Audited | `user.read` | None |
-| `POST /users/{id}/suspend`, `/unsuspend` | With a reason. Audited. `200` User | `user.suspend` | `Idempotency-Key` (optional) |
+| `POST /users/{id}/suspend`, `/unsuspend` | With a reason. Audited. `suspend` needs `active`, `unsuspend` needs `suspended`; other states get `409 invalid-transition`. `200` User | `user.suspend` | `Idempotency-Key` (optional) |
 | `POST /users/{id}/identity-correction` | Change locked fields, with a reason. Audited. `200` User | `user.correct_identity` | `Idempotency-Key` (optional) |
 
 `POST /users/me/onboarding` body:
@@ -1393,6 +1539,8 @@ returns `401 reauthentication-required` with `max_age=300` in
 `max_age=300` and retries. The same rule applies to
 `POST /users/{id}/identity-correction` (the admin's own `auth_time`). It is
 checked in the API, against the claim from the broker _(decided in review)_.
+
+`POST /users/{id}/suspend` is allowed only from `active`, and `/unsuspend` only from `suspended`. Other states get `409 invalid-transition`.
 
 `POST /users/{id}/suspend` and `/unsuspend` body:
 
@@ -1480,7 +1628,7 @@ _(assumed: no dedicated problem type)_. Unknown permission strings get
 | `GET /orgs/{id}` | One Org | Public | None |
 | `PATCH /orgs/{id}` | Edit `name`, `external_ref`. `200` Org | `org.update` | `If-Match` |
 | `GET /orgs/{id}/courses` | The Org's catalogue | Public | None |
-| `POST /orgs/{id}/courses` | Create a Course. Body `{slug, title, summary, meta}`. Allocates `code`. `201` Course | `course.create` | `Idempotency-Key` (optional) |
+| `POST /orgs/{id}/courses` | Create a Course. Body `{slug, title, summary, meta}`. Allocates `code`. Slug rules and reserved slugs: section 1. `201` Course | `course.create` | `Idempotency-Key` (optional) |
 | `GET /courses` | The catalogue: visible Courses that have a current Run, each with its current Runs. Sorted by `title` | Public | None |
 | `GET /courses?org=&q=` | Bot subset of the search | Public | None |
 | `POST /courses/search` | Catalogue search. Filters and sort in section 1 | Public | None |
@@ -1544,9 +1692,15 @@ may be set later by `PATCH`:
   "access_mode": "closed",
   "access_audience": null,
   "certificate_rules": null,
-  "meta": {}
+  "meta": {},
+  "fork_of": null
 }
 ```
+
+`fork_of` sets how the Run's repository starts (see Forge, under flow 2). `null`
+means empty. A Run id or `ccc-rrr` means a copy of that Run's repository, and
+the caller needs `repo.read` on it, else `403 forbidden` _(assumed)_. A Job
+`repo.create` does the work.
 
 It returns `201` with the Run (`Location` `/runs/{short}`), `status` `draft`
 and `current_rev` `null`. Absent fields default to `null`, and `access_mode`
@@ -1793,8 +1947,9 @@ proposed, for review.
 14. **Minors.** _Decided._ Minor management is future work (guardian model in
     [future.md](future.md)). Until then a minor finishes on-boarding but
     cannot enrol.
-15. **Forge access** by the worker to private repositories: a deploy key, a
-    forge app, or the author's token.
+15. **Forge access.** _Decided._ A non-admin bot owns one organisation per
+    Course, and an admin bot handles suspension and erasure. External git is SSH
+    only. See Forge, under flow 2.
 16. **Catalogue.** _Proposed, for review._ `GET /courses` lists the visible
     Courses that have a current Run, each with its current Runs, for anyone.
     `POST /courses/search` filters by `org`, `q` (title and summary),
@@ -1837,3 +1992,24 @@ proposed, for review.
     to every caller (`anonymous_result_cap`, `signed_in_result_cap`). The
     permission `query.unbounded` lifts them, scoped, audited, and needing
     `auth_time` within `unbounded_max_age`. Cursors are signed.
+24. **Reserved slugs.** _Decided._ A Course `slug` must match the format rule
+    in section 1 and must not be on the reserved list. The list is the
+    `reserved_slugs` setting, which can only add to a fixed minimum list.
+    Changing it does not rename Courses.
+25. **System grants.** _Decided._ `granted_by` on a role grant is nullable. Null
+    means the system granted it, for example the platform `run_auditor` grant
+    made at first login (flow 1). This matches AuditEvent, where a null actor
+    means a system action.
+26. **Wrong state.** _Decided._ `invalid-transition` (409) applies to any
+    resource, not only Runs. Its description is "The resource is not in a
+    state that allows this action". `POST /users/{id}/suspend` is allowed only
+    from `active`. `POST /users/{id}/unsuspend` is allowed only from
+    `suspended`. A User in `erasure_pending` gets `409 invalid-transition` on
+    both. An `erased` User follows the `410 user-erased` and `404` rule of
+    section 1.
+27. **Audit object.** _Decided._ AuditEvent `object.type` is a closed enum
+    (section 3, after the example). The object is the thing the action changes
+    or reads. `audit.search` and `query.unbounded` have `object: null`, with the
+    endpoint and filter in `detail`. Their `org` and `run` are set when the
+    search is limited to one, so scoped auditors can see it. For settings and
+    roles, `object_id` is the row's UUID and `detail` holds the key or name.

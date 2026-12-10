@@ -24,7 +24,7 @@ PROBLEM_TYPES = [
     ("user-suspended", 403, "The caller's User is suspended."),
     ("user-erased", 410, "The User was erased. Returned to the erased User's own calls and to any `org_admin` who addresses them. Others get `404`."),
     ("identity-locked", 409, "An identity field was changed after the lock."),
-    ("invalid-transition", 409, "The Run is not in a state that allows this action. For `approve` with unmet preconditions, `missing` lists them."),
+    ("invalid-transition", 409, "The resource is not in a state that allows this action. For Runs, `approve` with unmet preconditions also gives `missing`."),
     ("item-ids-in-use", 409, "A revision would drop item ids already used. Lists `item_ids`. Arrives as the `problem` of a failed `revision.build` Job."),
     ("enrolment-closed", 409, "Outside the enrolment window."),
     ("run-full", 409, "The Run has reached `capacity`."),
@@ -64,6 +64,7 @@ AUDIT_ACTIONS = [
 
 JOB_KINDS = [
     "revision.build", "qb.build", "run.purge", "run.rebuild_public", "run.status_move",
+    "repo.create", "repo.sync_access",
     "certificate.issue", "user.erasure", "system.identity_lock",
 ]
 
@@ -377,7 +378,7 @@ def build_schemas():
         "user": S("UserRef"),
         "role": S("RoleName"),
         "scope": S("Scope"),
-        "granted_by": S("UserRef"),
+        "granted_by": {"anyOf": [S("UserRef"), {"type": "null"}], "description": "Null for a system grant, such as the platform run_auditor grant at first login."},
         "valid_from": S("Timestamp"),
         "valid_to": {"allOf": [S("TimestampOrNull")], "description": "Null means open-ended. Set when the grant is ended."},
         "created_at": S("Timestamp"),
@@ -509,9 +510,8 @@ def build_schemas():
         "note": {"type": "string", "minLength": 1},
         "question_bank_id": {"allOf": [S("UuidOrNull")], "description": "A version of a bank of the Run's Course, or `422 validation`."},
     }, "A revision from an uploaded ZIP. Built by a worker: `202` with a Job.")
-    s["RevisionCreateForge"] = obj(["kind", "source_repo", "source_commit", "note"], {
+    s["RevisionCreateForge"] = obj(["kind", "source_commit", "note"], {
         "kind": {"const": "forge"},
-        "source_repo": {"type": "string", "format": "uri"},
         "source_commit": {"type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$", "description": "Full commit SHA (assumed)."},
         "note": {"type": "string", "minLength": 1},
         "question_bank_id": {"allOf": [S("UuidOrNull")], "description": "A version of a bank of the Run's Course, or `422 validation`."},
@@ -680,7 +680,7 @@ def build_schemas():
 
     # Audit --------------------------------------------------------------------
     s["AuditObject"] = obj(["type", "id"], {
-        "type": {"type": "string", "description": "The object's entity type, for example `run`. Values are not enumerated yet."},
+        "type": {"type": "string", "enum": ["user", "consent", "role_grant", "role", "org", "course", "run", "upload", "question_bank", "enrolment", "certificate", "setting"], "description": "The entity type the action changes or reads. Closed enum."},
         "id": S("Uuid"),
     }, "The object of an audit event.")
     s["AuditEvent"] = obj(["id", "occurred_at", "actor", "action", "object", "org", "run", "client_ip", "request_id", "detail"], {
@@ -688,7 +688,7 @@ def build_schemas():
         "occurred_at": S("Timestamp"),
         "actor": {"anyOf": [S("UserRef"), {"type": "null"}], "description": "Null for system events."},
         "action": S("AuditAction"),
-        "object": S("AuditObject"),
+        "object": {"anyOf": [S("AuditObject"), {"type": "null"}], "description": "The object of the action. Null for audit.search and query.unbounded."},
         "org": {"anyOf": [S("OrgRef"), {"type": "null"}], "description": "Set at write time from the target. Null for platform-level events."},
         "run": {"anyOf": [S("RunRef"), {"type": "null"}], "description": "Set at write time from the target. Null when there is no Run."},
         "client_ip": {"type": ["string", "null"], "description": "Real client IP (IPv4 or IPv6) from the trusted edge header. Null for system events (assumed)."},
@@ -742,7 +742,7 @@ def build_schemas():
         "external_ref": {"type": ["string", "null"]},
     }, "JSON Merge Patch of an Org. `kind` is not changed through the API (assumed).")
     s["CourseCreate"] = obj(["slug", "title"], {
-        "slug": S("Slug"),
+        "slug": {"allOf": [S("Slug")], "maxLength": 40, "pattern": "^[a-z]", "description": "Starts with a letter, 3 to 40 characters. A slug in the fixed reserved list or the `reserved_slugs` setting gets `422 validation`."},
         "title": {"type": "string", "minLength": 1},
         "summary": {"type": "string", "description": "Defaults to an empty string (assumed)."},
         "meta": {"allOf": [S("Meta")], "description": "Defaults to `{}` (assumed)."},
@@ -766,7 +766,8 @@ def build_schemas():
     }, "JSON Merge Patch of a Run. After the patch, `access_audience` must be null exactly when `access_mode` is `closed` (`422`).")
     s["RunCreate"] = {
         "description": "Body of `POST /courses/{course}/runs`. Only `name` is required. Absent fields default to null, and `access_mode` to `closed` (assumed).",
-        "allOf": [S("RunPatch"), {"type": "object", "required": ["name"], "properties": {"name": {"type": "string", "minLength": 1}}}],
+        "allOf": [S("RunPatch"), {"type": "object", "required": ["name"], "properties": {"name": {"type": "string", "minLength": 1},
+            "fork_of": {"type": ["string", "null"], "description": "Run id or `ccc-rrr` whose repository is copied into the new one. Needs `repo.read` on it. Null for an empty repository."}}}],
         "if": {"properties": {"access_mode": {"enum": ["open", "preview"]}}, "required": ["access_mode"]},
         "then": {"required": ["access_audience"], "properties": {"access_audience": {"type": "string"}}},
         "else": {"properties": {"access_audience": {"type": "null"}}},
@@ -816,7 +817,7 @@ def build_schemas():
     s["AuditEventSearchFilter"] = {"type": "object", "additionalProperties": False, "properties": {
         "actor": S("UuidMatch"),
         "action": S("AuditActionMatch"),
-        "object_type": {"type": "string"},
+        "object_type": {"type": "string", "enum": ["user", "consent", "role_grant", "role", "org", "course", "run", "upload", "question_bank", "enrolment", "certificate", "setting"]},
         "object_id": S("Uuid"),
         "org": S("Uuid"),
         "run": S("RunKey"),
