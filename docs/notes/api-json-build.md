@@ -1,32 +1,13 @@
-# api.json: hand-off
+# api.json: how to rebuild and check
 
-State of `docs/api.json` (OpenAPI 3.2.0) and how to rebuild and check it.
-Nothing is committed. Assumptions and doc defects are in
-`api-json-assumptions.md`.
+`docs/api.json` (OpenAPI 3.2.0) is generated from the scripts in
+`docs/notes/tools/`, not edited by hand. Change the generator, rebuild, and run
+the checks. Assumptions and the defects found in the design docs are in
+[api-json-assumptions.md](api-json-assumptions.md).
 
-## Done
-
-- `openapi`, `info` (title, `1.0.0-draft`, conventions and extension summary, contact and licence placeholders), `servers` (placeholder, with `name`), global `security`, and 17 `tags` with `summary` and `kind: nav`.
-- `components`: 150 schemas, 19 problem responses, 39 parameters, 7 headers, 16 shared examples, 2 security schemes (`oidc`, `bearer`).
-- `paths`: all of api.md section 5 (5.1 to 5.7 and 5.9). 58 paths, 72 operations, in section 5 order. The internal gated-auth endpoint is left out.
-- Each operation has a unique lowerCamelCase `operationId`, `summary`, a `description` that names the flow and ends with the permission, `tags`, parameters, a request body where api.md gives one, success responses with headers (`Location`, `ETag`, `Retry-After`, `X-Request-Id`), problem responses, `security` where it differs from the global one, `x-permission`, `x-idempotency` and `x-if-match`.
-- Every request body and every success response with a body has at least one example. Problem responses carry one example each.
-- The Redocly `no-required-schema-properties-undefined` warnings (RunWithJob, RunCreate, ReadInfo) are fixed by adding the property to the `allOf` or `then` branch.
-
-## Validation
-
-- Official schemas `schema/2026-11-12` and `schema-base/2026-11-12`: 0 errors.
-- Redocly 2.88.0 (`recommended`, config in `tools/redocly.yaml`): valid, 0 warnings.
-- Spectral 6.17.1 (`spectral:oas`) on a 3.1.1 copy: 0 problems.
-- `crosscheck.py`: 0 failures. See "Cross-check results" in the assumptions file.
-- `refcheck.py`: 0 unresolved `$ref`s, 19 schema examples, 0 failing.
-
-## Open
-
-- The doc defects in `api-json-assumptions.md` need decisions in the design docs. Then regenerate.
-- Items worth a human review: the error rules per operation (which 401, 403 and 409 types each call lists), the anonymous `security` list, the 409 component choice, the `x-permission` text for `GET /jobs/{id}`, and the example values filled into the section 3 objects.
-- The server URL, problem base, OIDC discovery URL, contact and licence are still placeholders.
-- `info.version` is `1.0.0-draft`.
+The last validation results and the cross-check results are in the
+assumptions note, under "Tools and results" and "Cross-check results". Rebuild
+and recheck after every change to the generator or to `docs/api.md`.
 
 ## Tools and scripts
 

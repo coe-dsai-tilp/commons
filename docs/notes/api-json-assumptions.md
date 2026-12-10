@@ -3,7 +3,18 @@
 Notes on `docs/api.json`, the OpenAPI 3.2 description of the API.
 `docs/api.md` is the authority for the API and `docs/data-model.md` for
 entity fields. Each item is marked _(assumed)_ or _(doc defect)_.
-The file is complete for section 5; open points are in `api-json-handoff.md`.
+The file covers all of section 5. How to rebuild and check it is in
+[api-json-build.md](api-json-build.md). This note holds the findings: the
+choices made, the doc defects, and the validation results.
+
+## Open points for review
+
+- The error rules per operation: which 401, 403 and 409 problem types each call lists.
+- The anonymous `security` lists, and the `x-permission` text for `GET /jobs/{id}`, which api.md gives only as "See below".
+- The example values filled into the section 3 objects (`tools/apigen/objects.json`).
+- Invented example details: `meta.locale`, and an `externalValue` placeholder for the upload-part body.
+- The placeholders listed under Scope, and `info.version` `1.0.0-draft`.
+- The items under Doc defects need decisions in the design docs. After that, change the generator and rebuild.
 
 ## Scope
 

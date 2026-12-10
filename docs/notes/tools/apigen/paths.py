@@ -1,8 +1,7 @@
 """The 72 operations of api.md section 5, built from a compact table.
 
 Each call to `op` adds one operation. Error responses are derived from the
-rules in api-json-handoff.md ("Error rules per operation") plus the extra
-problem types given per operation.
+rules in `op()` below plus the extra problem types given per operation.
 """
 import copy
 

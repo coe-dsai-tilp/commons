@@ -17,7 +17,7 @@ HTTP API of the Commons MOOC platform, served at `/api/v1`.
 
 **Status: draft.** Every endpoint of `docs/api.md` section 5 is described,
 except the internal gated-auth endpoint of flow 3, which is not public. Open
-points are in `docs/notes/api-json-handoff.md`.
+points are in `docs/notes/api-json-assumptions.md`.
 
 **Operation extensions.** `x-permission` gives the permission the call checks,
 as in api.md section 5. `x-idempotency` is `optional-key` (takes an optional
