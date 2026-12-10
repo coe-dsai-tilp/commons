@@ -1,6 +1,6 @@
 # api.json: how to rebuild and check
 
-`docs/api.json` (OpenAPI 3.2.0) is generated from the scripts in
+`src/API/api.json` (OpenAPI 3.2.0) is generated from the scripts in
 `docs/notes/tools/`, not edited by hand. Change the generator, rebuild, and run
 the checks. Assumptions and the defects found in the design docs are in
 [api-json-assumptions.md](api-json-assumptions.md).
@@ -35,10 +35,10 @@ cp $T/redocly.yaml $S/tools/redocly-run/
 cd $S/tools/redocly-run && DENO_DIR=$S/tools/deno-dir deno run -A --no-config npm:@redocly/cli@2.88.0 lint $S/out/api.json
 $S/tools/venv/bin/python -I $T/to31.py $S/out/api.json $S/out/api31.json
 cd $S/tools/spectral-run && DENO_DIR=$S/tools/deno-dir deno run -A --no-config npm:@stoplight/spectral-cli@6.17.1 lint -r <path to $T/spectral.yaml> $S/out/api31.json
-cp $S/out/api.json docs/api.json
+cp $S/out/api.json src/API/api.json
 ```
 
-Running `gen.py` from inside `docs/notes/tools` leaves a `__pycache__`; delete it, or set `PYTHONDONTWRITEBYTECODE=1`.
+Running `gen.py` from inside `docs/notes/tools` leaves a `__pycache__`; delete it, or set `PYTHONDONTWRITEBYTECODE=1`. `python -I` ignores that variable, so delete it after an isolated run.
 
 ## How to change an operation
 

@@ -15,7 +15,8 @@
     },
     "valid_from": "2026-12-09T11:00:00+05:30",
     "valid_to": null,
-    "created_at": "2026-12-09T15:15:00+05:30"
+    "created_at": "2026-12-09T15:15:00+05:30",
+    "updated_at": "2026-12-09T15:15:00+05:30"
   },
   "User": {
     "id": "6f1c2b7e-4a9d-4c51-8e3f-1b2a3c4d5e6f",
@@ -60,7 +61,8 @@
         "granted_by": null,
         "valid_from": "2026-12-09T10:58:00+05:30",
         "valid_to": null,
-        "created_at": "2026-12-09T10:58:00+05:30"
+        "created_at": "2026-12-09T10:58:00+05:30",
+        "updated_at": "2026-12-09T10:58:00+05:30"
       },
       {
         "id": "39056ae6-c5c1-4557-a650-28969f9470cf",
@@ -78,7 +80,8 @@
         },
         "valid_from": "2026-12-09T11:00:00+05:30",
         "valid_to": null,
-        "created_at": "2026-12-09T15:15:00+05:30"
+        "created_at": "2026-12-09T15:15:00+05:30",
+        "updated_at": "2026-12-09T15:15:00+05:30"
       }
     ],
     "notices": [
@@ -182,6 +185,7 @@
     },
     "name": "week-quizzes",
     "version_no": 2,
+    "note": "Add week 3 questions",
     "sha256": "77ab4e6e0bf69c7c98cb58da4455b8b0363522b894387aaef6574dd7d55f17c1",
     "question_ids": [
       {
@@ -213,6 +217,7 @@
       },
       "name": "week-quizzes",
       "version_no": 2,
+      "note": "Add week 3 questions",
       "sha256": "77ab4e6e0bf69c7c98cb58da4455b8b0363522b894387aaef6574dd7d55f17c1",
       "created_by": {
         "id": "6f1c2b7e-4a9d-4c51-8e3f-1b2a3c4d5e6f"

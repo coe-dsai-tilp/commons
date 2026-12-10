@@ -1,4 +1,4 @@
-"""Cross-check docs/api.json against docs/api.md section 5.
+"""Cross-check src/API/api.json against docs/api.md section 5.
 
 Usage: python -I crosscheck.py <api.md> <api.json>
 Checks: every section 5 table row maps to path+method; permission and header

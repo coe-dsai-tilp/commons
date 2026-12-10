@@ -53,10 +53,17 @@ def path_params(path):
     return out
 
 
-def problem_response(status, slugs):
+P16 = " Rests on section 7 point 16, not yet confirmed (assumed)."
+
+
+def problem_response(status, slugs, reauth_main=False):
+    note = ""
     if status == 401:
-        name = ("ReauthenticationRequired" if "reauthentication-required" in slugs
+        name = ("ReauthenticationRequired" if reauth_main
                 else "SignInRequired" if "sign-in-required" in slugs else "Unauthenticated")
+        if "reauthentication-required" in slugs and not reauth_main:
+            note = (" `reauthentication-required` only for a `query.unbounded` caller who asks for more than a normal page "
+                    "and whose `auth_time` is older than `unbounded_max_age`.")
     elif status == 403:
         name = "ContentForbidden" if ({"enrolment-required", "not-yet-available"} & set(slugs)) else "Forbidden"
     elif status == 409:
@@ -73,7 +80,7 @@ def problem_response(status, slugs):
             name = "Conflict"
     else:
         name = STATUS_RESPONSE[status]
-    text = "%s. Problem types: %s." % (STATUS_TEXT[status], ", ".join("`%s`" % x for x in slugs))
+    text = "%s. Problem types: %s.%s" % (STATUS_TEXT[status], ", ".join("`%s`" % x for x in slugs), note)
     return R(name, text)
 
 
@@ -119,6 +126,8 @@ def op(method, path, oid, tag, summary, perm, description, *, auth="user", onb=T
     if ifmatch:
         plist.insert(0, P("IfMatch"))
     problems = {}
+    paged_call = "Cursor" in params or (method == "post" and idem == "safe")
+    reauth_main = (401, "reauthentication-required") in extra
 
     def add(status, slug):
         lst = problems.setdefault(status, [])
@@ -127,6 +136,8 @@ def op(method, path, oid, tag, summary, perm, description, *, auth="user", onb=T
 
     if auth != "none":
         add(401, "unauthenticated")
+        if paged_call:
+            add(401, "reauthentication-required")
         add(403, "user-suspended")
         add(410, "user-erased")
         if onb:
@@ -155,7 +166,7 @@ def op(method, path, oid, tag, summary, perm, description, *, auth="user", onb=T
 
     resp = dict(responses)
     for status in sorted(problems):
-        resp[str(status)] = problem_response(status, problems[status])
+        resp[str(status)] = problem_response(status, problems[status], reauth_main)
 
     perm_text = perm.replace("`", "")
     o = {
@@ -216,7 +227,8 @@ def build_paths():
     op("GET", "/users/me", "getMe", "Users", "Read the caller's User",
        "Signed in",
        "The caller's profile, grants, on-boarding state and the notices to show. The first authenticated call creates "
-       "the User and its platform `run_auditor` grant (flow 1). Exempt from the on-boarding gate. Returned with an `ETag`.",
+       "the User and its platform `run_auditor` grant, with `granted_by` null (flow 1). Exempt from the on-boarding gate. An `erasure_pending` "
+       "User may still call it (assumed); an `erased` User gets `410 user-erased`. Returned with an `ETag`.",
        onb=False, forb=False,
        responses={"200": ok(200, "The caller's User.", S("User"), headers=["ETag"], example_ref="User")})
     op("POST", "/users/me/onboarding", "finishOnboarding", "Users", "Finish on-boarding",
@@ -224,7 +236,9 @@ def build_paths():
        "Finish, or redo inside the window, on-boarding (flow 1). Checks `email_verified` and `email_pattern` "
        "(`403 email-not-allowed`, nothing saved). Sets `legal_name` from the token, saves `date_of_birth` and the consent rows, and sets "
        "`onboarding_finished_at`, in one transaction. A grant of every `required` purpose is needed, and the notice sent must be "
-       "the one offered, or `422 validation`. After the window, `409 identity-locked`.",
+       "the one offered, or `422 validation`. Inside the window it may be sent again: `legal_name` is re-read from the token, and "
+       "`date_of_birth` and `apaar_abc_id` can change (assumed). After the window, `409 identity-locked`. A minor finishes on-boarding "
+       "but cannot enrol.",
        onb=False, forb=False, idem="optional-key",
        body=json_body(S("OnboardingInput"), {"onboarding": ("On-boarding with the platform_use consent", {
            "date_of_birth": "2004-05-17", "apaar_abc_id": None,
@@ -273,10 +287,18 @@ def build_paths():
        extra=[(401, "reauthentication-required")])
     op("GET", "/users/{id}", "getUser", "Users", "Read another User",
        "`user.read`",
-       "Read another User. Audited (`user.read`). `user.read` is held by `platform_admin`, `privacy_officer`, and `org_admin` for members of the Org.",
+       "Read another User. Audited (`user.read`). `user.read` is held by `platform_admin`, `privacy_officer`, and `org_admin` for members of the Org. "
+       "An erased User is `410 user-erased` for a caller who holds `org_admin`, and `404` for anyone else.",
        responses={"200": ok(200, "The User.", S("User"), example_ref="User")})
-    for action, oid, summ, txt in [("suspend", "suspendUser", "Suspend a User", "Suspend the User, with a reason. Audited (`user.suspend`)."),
-                                   ("unsuspend", "unsuspendUser", "Unsuspend a User", "Lift a suspension, with a reason. Audited (`user.unsuspend`).")]:
+    for action, oid, summ, txt in [
+            ("suspend", "suspendUser", "Suspend a User",
+             "Suspend the User, with a reason. Audited (`user.suspend`). Allowed only from `active`. The worker removes the User's "
+             "forge access, keys, tokens and sessions (`repo.sync_access`)."),
+            ("unsuspend", "unsuspendUser", "Unsuspend a User",
+             "Lift a suspension, with a reason. Audited (`user.unsuspend`). Allowed only from `suspended`. The worker restores the "
+             "User's forge collaborator entries from their grants (`repo.sync_access`).")]:
+        txt += (" Other states, including `erasure_pending`, get `409 invalid-transition`. An erased User is `410 user-erased` "
+                "for a caller who holds `org_admin`, and `404` for anyone else.")
         op("POST", "/users/{id}/" + action, oid, "Users", summ, "`user.suspend`", txt, idem="optional-key",
            body=json_body(S("Reason"), {"reason": ("A reason", reason)}),
            responses={"200": ok(200, "The User.", S("User"),
@@ -300,9 +322,11 @@ def build_paths():
        "`role.grant:<role>` at a containing scope",
        "Create one grant per role in `roles`, all or nothing: if any role is not grantable by the caller, none is made (`403`). "
        "`scope.id` takes a UUID or the short form of a Course or Run, and is null for platform scope. `valid_from` null means now. "
-       "Returns `201` with the grants in the order of `roles`, and no `Location`. A `learner` grant (Run scope only, else "
-       "`422 validation`) also creates or reactivates the Enrolment with `source` `admin`, bypassing the window and `capacity` (flow 4); "
-       "a minor gets `403 minor-enrolment-blocked` and an active Enrolment `409 already-enrolled`.",
+       "Returns `201` with the grants in the order of `roles`, and no `Location`. A `learner` grant is made at Run scope only, else "
+       "`422 validation`, and an active Enrolment gives `409 already-enrolled`. A `learner` grant also creates or reactivates the Enrolment "
+       "with `source` `admin`, bypassing the window and `capacity`, audited as `role.grant` and `enrolment.create` or "
+       "`enrolment.reactivate` (flow 4). This rests on section 7 point 21, not yet confirmed (assumed). A minor gets "
+       "`403 minor-enrolment-blocked`; this rests on section 7 point 20, not yet confirmed (assumed).",
        idem="optional-key",
        body=json_body(S("RoleGrantCreate"), {"grant": ("Two roles at Course scope", {
            "user": ASHA, "roles": ["author", "course_moderator"], "scope": {"type": "course", "id": "intro-signals"},
@@ -314,7 +338,8 @@ def build_paths():
        extra=[(403, "minor-enrolment-blocked"), (409, "already-enrolled")])
     op("GET", "/role-grants/{id}", "getRoleGrant", "Role grants", "Read a grant",
        "`role.read` at a scope containing the grant's scope, or the grant's own User",
-       "One grant.",
+       "One grant. A User can always read their own grants, also through `GET /users/me`. This call is new in section 7 point 22, "
+       "not yet confirmed (assumed).",
        responses={"200": ok(200, "The grant.", S("RoleGrant"), example_ref="RoleGrant")})
     op("POST", "/role-grants/search", "searchRoleGrants", "Role grants", "Search grants",
        "`role.read` at the scope",
@@ -331,7 +356,8 @@ def build_paths():
        responses={"200": ok(200, "A page of grants.", S("RoleGrantList"), page(grant))})
     op("POST", "/role-grants/{id}/end", "endRoleGrant", "Role grants", "End a grant",
        "`role.grant:<role>`",
-       "Set `valid_to`, with a reason. Grants are never deleted. Ending a `learner` grant sets the Enrolment to `removed` (flow 4, assumed). "
+       "Set `valid_to`, with a reason. Audited (`role.revoke`). Grants are never deleted. Ending a `learner` grant sets the Enrolment to "
+       "`removed` (flow 4, assumed). Ending an `author` or `repo_reader` grant changes the forge collaborators (`repo.sync_access`). "
        "A grant already ended gets `409 invalid-transition`.",
        idem="optional-key",
        body=json_body(S("Reason"), {"reason": ("A reason", {"reason": "Left the course team"})}),
@@ -343,7 +369,8 @@ def build_paths():
        responses={"200": ok(200, "All roles.", S("RoleList"), {"items": [role]})})
     op("POST", "/roles", "createRole", "Roles", "Create a role",
        "`role.update` (platform) _(assumed)_",
-       "Create a role. Audited. A name that exists, or an unknown permission string, gets `422 validation`.",
+       "Create a role. Audited (`role.create`). A name that exists, or an unknown permission string, gets `422 validation`. This call is "
+       "new in section 7 point 22, not yet confirmed (assumed).",
        idem="optional-key",
        body=json_body(S("RoleCreate"), {"role": ("A new role", {"name": "teaching_assistant", "permissions": ["content.read", "role.read"]})}),
        responses={"201": ok(201, "The Role. `Location` is `/api/v1/roles/{name}`.", S("Role"),
@@ -354,7 +381,7 @@ def build_paths():
        responses={"200": ok(200, "The Role.", S("Role"), headers=["ETag"], example_ref="Role")})
     op("PUT", "/roles/{name}", "replaceRole", "Roles", "Replace a role's permissions",
        "`role.update` (platform)",
-       "Replace the permission list. Audited with old and new. Unknown permission strings get `422 validation`.",
+       "Replace the permission list. Audited (`role.update`) with old and new. Unknown permission strings get `422 validation`.",
        ifmatch=True,
        body=json_body(S("RoleReplace"), {"permissions": ("New permission list", {
            "permissions": ["run.approve", "run.reject", "role.grant:author", "role.grant:learner", "role.read"]})}),
@@ -363,7 +390,8 @@ def build_paths():
     # 5.3 Orgs and courses --------------------------------------------------------
     org = obj("Org")
     op("GET", "/orgs", "listOrgs", "Orgs", "List Orgs",
-       "Public", "All Orgs, sorted by `name`. Cached at the edge.", auth="anon", onb=False, forb=False,
+       "Public", "All Orgs, sorted by `name`. Cached at the edge. Orgs are created by seeding for now (assumed)." + P16,
+       auth="anon", onb=False, forb=False,
        params=["Cursor", "Limit"],
        responses={"200": ok(200, "A page of Orgs.", S("OrgList"), page(org))})
     op("GET", "/orgs/{id}", "getOrg", "Orgs", "Read an Org",
@@ -390,14 +418,15 @@ def build_paths():
     op("GET", "/courses", "listCourses", "Catalogue", "List the catalogue",
        "Public",
        "Visible Courses that have a current Run (`scheduled`, `enrolling` or `running`), each with its current Runs, sorted by `title`. "
-       "`org` and `q` are the bot subset of `POST /courses/search`. Cached at the edge.",
+       "`org` and `q` are the bot subset of `POST /courses/search`. Cached at the edge." + P16,
        auth="anon", onb=False, forb=False, params=["QOrg", "QText", "Cursor", "Limit"],
        responses={"200": ok(200, "A page of Courses.", S("CourseList"), page(course))})
     op("POST", "/courses/search", "searchCourses", "Catalogue", "Search the catalogue",
        "Public",
        "Filter by `org` (equality, `in`), `q` (title and summary), `run_status` (equality, `in`; default the three current statuses; "
        "`closed` and `archived` may be asked for; `draft`, `submitted` and `suspended` never match) and the Run date ranges. The Run "
-       "filters match a Course when one of its Runs meets all of them (assumed). Sort by `title` (default), `created_at`, `starts_at`.",
+       "filters match a Course when one of its Runs meets all of them (assumed). Sort by `title` (default), `created_at`, `starts_at`. "
+       "Each result is a Course with its `current_runs`." + P16,
        auth="anon", onb=False, forb=False, idem="safe",
        body=json_body(S("CourseSearch"), {"search": ("Courses starting in early 2027", {
            "filter": {"org": ORG, "run_status": {"in": ["enrolling", "running"]},
@@ -416,7 +445,8 @@ def build_paths():
                             headers=["ETag"])})
     op("GET", "/courses/{course}/runs", "listCourseRuns", "Runs", "List a Course's Runs",
        "Public, visible Runs only",
-       "Current Runs of the Course. With `archive=true`, the `closed` and `archived` Runs (assumed meaning).",
+       "Runs of the Course. Without `archive`, current Runs only. With `archive=true`, every visible Run, current and past "
+       "(`scheduled`, `enrolling`, `running`, `closed`, `archived`), newest first. `draft`, `submitted` and `suspended` Runs never appear.",
        auth="anon", onb=False, forb=False, params=["Archive", "Cursor", "Limit"],
        responses={"200": ok(200, "A page of Runs.", S("RunList"), page(run))})
     op("GET", "/courses/{course}/runs/{rrr}", "getCourseRun", "Runs", "Read a Run by its code",
@@ -430,7 +460,9 @@ def build_paths():
     op("POST", "/courses/{course}/runs", "createRun", "Runs", "Create a Run",
        "`run.create`",
        "Create a `draft` Run and allocate its `code`. The creator gets `author` and `course_moderator` on it. Only `name` is required; "
-       "absent fields are null and `access_mode` defaults to `closed` (assumed). `Location` is `/api/v1/runs/{short}`. A Job `repo.create` makes the forge repository, empty or copied from `fork_of`.",
+       "absent fields are null and `access_mode` defaults to `closed` (assumed). `Location` is `/api/v1/runs/{short}`. The `201` carries "
+       "a `job` member: a Job `repo.create` makes the Run's forge repository, empty or copied from `fork_of`. Copying needs `repo.read` on "
+       "the `fork_of` Run, else `403 forbidden` (assumed). The repository exists once the Job succeeds.",
        idem="optional-key",
        body=json_body(S("RunCreate"), {"run": ("A Jan 2027 Run", {
            "name": "Jan 2027 batch", "starts_at": "2027-01-10T09:00:00+05:30", "ends_at": "2027-04-10T23:59:00+05:30",
@@ -448,17 +480,21 @@ def build_paths():
        "`run.write`",
        "JSON Merge Patch of `name`, the dates, `capacity`, `certificate_rules`, `meta`, `access_mode` and `access_audience`. "
        "`access_audience` must be null when `access_mode` is `closed` and set otherwise (`422`). Changing access starts a Job "
-       "`run.rebuild_public` and the `200` carries `job`. `certificate_rules` is validated; every change is audited with old and new values.",
+       "`run.rebuild_public` that rebuilds or removes the public copy; narrowing access also purges the CDN. The `200` then carries `job`; "
+       "this rests on section 7 point 17, not yet confirmed (assumed). `certificate_rules` is validated against its JSON schema; every "
+       "change is audited with old and new values. Dates can change at any time.",
        ifmatch=True,
        body=json_body(S("RunPatch"), {"access": ("Open a preview to all", {"access_mode": "preview", "access_audience": "all", "capacity": 500})},
                       media="application/merge-patch+json"),
-       responses={"200": ok(200, "The Run, with `job` when access changed.", S("Run"),
+       responses={"200": ok(200, "The Run, with `job` when access changed (assumed).", S("Run"),
                             dict(run, capacity=500, job=jobref("run.rebuild_public")), headers=["ETag"])})
     state_actions = [
         ("submit", "submitRun", "Submit a Run", "`run.submit`", "`draft` to `submitted`. No body.", None, "submitted"),
         ("approve", "approveRun", "Approve a Run", "`run.approve`",
          "`draft` or `submitted` to `scheduled`, or the status the dates imply. Needs `current_rev` of 1 or more and `starts_at`, "
-         "`enrol_opens_at` and `enrol_closes_at` set (a null `ends_at` means self-paced), else `409 invalid-transition` with `missing`. No body.",
+         "`enrol_opens_at` and `enrol_closes_at` set (a null `ends_at` means self-paced, assumed), else `409 invalid-transition` with "
+         "`missing`. The status the dates imply: `closed` if `ends_at` is set and passed, else `running` after `starts_at`, else "
+         "`enrolling` after `enrol_opens_at`, else `scheduled`. So a late approval goes straight to `enrolling` or `running` (assumed). No body.",
          None, "scheduled"),
         ("reject", "rejectRun", "Reject a Run", "`run.reject`", "`submitted` to `draft`, with a reason.",
          {"reason": "Licence of week 3 videos not cleared"}, "draft"),
@@ -474,20 +510,25 @@ def build_paths():
            extra=[(409, "invalid-transition")])
     for action, oid, summ, perm, txt, status, jk in [
             ("suspend", "suspendRun", "Suspend a Run (takedown)", "`run.takedown`",
-             "Kill-switch (flow 5). `status` becomes `suspended` and `meta.suspended_from` keeps the previous one. A Job `run.purge` deletes "
-             "the public copy and purges the CDN.", "suspended", "run.purge"),
+             "Kill-switch (flow 5). Allowed from any status but `draft` and `suspended`. `status` becomes `suspended` and "
+             "`meta.suspended_from` keeps the previous one. From then on the Run is `404` to everyone without `run.write`, `run.approve` "
+             "or `run.takedown`, and takes no new enrolments or progress. A Job `run.purge` deletes the public copy and purges the CDN; "
+             "until it finishes, the CDN may still serve cached files.", "suspended", "run.purge"),
             ("restore", "restoreRun", "Restore a suspended Run", "`run.restore`",
-             "Return to `meta.suspended_from`, or the status the dates imply (assumed). A Job `run.rebuild_public` rebuilds the public copy if "
-             "the access settings call for it.", "enrolling", "run.rebuild_public")]:
+             "Return to `meta.suspended_from`. If that was `scheduled`, `enrolling` or `running` and the dates now imply a later status, "
+             "the Run goes to that one instead (assumed). `submitted` and `archived` return as they were. A Job `run.rebuild_public` "
+             "rebuilds the public copy if the access settings call for it. `run.restore` is held by `org_admin`, and by `platform_admin` "
+             "as proposed in section 7 point 22, not yet confirmed (assumed).", "enrolling", "run.rebuild_public")]:
         ex = dict(run, status=status, job=jobref(jk))
         if action == "suspend":
             ex["meta"] = {"suspended_from": "enrolling"}
             ex["public_base"] = None
         op("POST", "/runs/{run}/" + action, oid, "Runs", summ, perm,
-           txt + " With a reason. Audited, no `If-Match`; a wrong state gets `409 invalid-transition`. Returns `200` with the Run and its `job`.",
+           txt + " With a reason. Audited, no `If-Match`; a wrong state gets `409 invalid-transition`. Returns `200` with the Run and its "
+           "`job`; the `job` member rests on section 7 point 17, not yet confirmed (assumed).",
            idem="optional-key",
            body=json_body(S("Reason"), {"reason": ("A reason", {"reason": "Licence of week 3 videos not cleared"})}),
-           responses={"200": ok(200, "The Run with its `job`.", S("RunWithJob"), ex, headers=["ETag"])},
+           responses={"200": ok(200, "The Run with its `job` (assumed).", S("RunWithJob"), ex, headers=["ETag"])},
            extra=[(409, "invalid-transition")])
 
     # 5.5 Uploads and revisions -------------------------------------------------------
@@ -539,9 +580,13 @@ def build_paths():
        "`revision.append`",
        "Append a revision (flow 2, step 3). `bundle` and `forge` return `202` with a Job `revision.build`; the worker builds and appends "
        "it. A `bundle` upload must be `complete` (`409 upload-incomplete` if `open`, `409 upload-closed` if `aborted` or `expired`), unused "
-       "and created for this Run (`409 upload-unusable` otherwise). `question_bank_id` must name a version of a bank of the Run's Course, "
-       "or `422 validation`. `schedule` is synchronous and returns `201` with the new Revision; `Location` is "
-       "`/api/v1/runs/{run}/revisions/{rev_no}`.",
+       "and created for this Run (`409 upload-unusable` otherwise, including a question-bank upload). The worker commits the upload to the "
+       "Run's repository and builds from that commit, and fails the Job with `validation` if the whole-file `sha256` does not match. A "
+       "`forge` commit must be a full SHA on a protected branch of the Run's own repository, else the Job fails with `validation`. If the "
+       "revision would drop item ids used by attempts or progress, the Job fails with `item-ids-in-use` and nothing is appended. "
+       "`question_bank_id` must name a version of a bank of the Run's Course, "
+       "or `422 validation`. `schedule` is synchronous: it copies the current revision, replaces the entries given, and returns `201` "
+       "with the new Revision; `Location` is `/api/v1/runs/{run}/revisions/{rev_no}`.",
        idem="optional-key",
        body=json_body(S("RevisionCreate"), {
            "bundle": ("A bundle revision", {"kind": "bundle", "upload_id": UPLOAD, "note": "Week 3 videos", "question_bank_id": None}),
@@ -568,9 +613,11 @@ def build_paths():
        responses={"200": ok(200, "The schedule.", S("Schedule"), sched_rev["schedule"])})
     op("GET", "/jobs/{id}", "getJob", "Jobs", "Read a Job",
        "The Job's creator, `run.write` on the Job's Run, or `qb.write` on the Job's Course",
-       "Job status. Passes for the Job's creator (exempt from the on-boarding gate), for `run.write` on the Job's Run (Run jobs), or for "
-       "`qb.write` on the Job's Course (`qb.build`). System jobs with neither a Run nor a creator are `404` (assumed).",
-       onb=False, forb=False,
+       "Job status. Passes for the Job's creator, for `run.write` on the Job's Run (Run jobs), or for `qb.write` on the Job's Course "
+       "(`qb.build`). The `qb.write` rule rests on section 7 point 22, not yet confirmed (assumed). System jobs with neither a Run nor a "
+       "creator are `404` (assumed), as are Jobs deleted after 30 days (assumed). The creator's own Jobs are exempt from the on-boarding "
+       "gate, and an `erasure_pending` User may still poll their erasure Job (assumed).",
+       forb=False,
        responses={"200": ok(200, "The Job.", S("Job"), example_ref="Job")})
     qb_upload = dict(upload, id=uid("qb-upload"), run=None,
                      course={"id": COURSE, "short": "intro-signals", "code": "a3f"},
@@ -587,7 +634,8 @@ def build_paths():
     op("POST", "/courses/{course}/question-banks/{name}/versions", "appendQuestionBankVersion", "Question banks",
        "Build a question bank version", "`qb.write`",
        "Start a Job `qb.build` that builds version n+1; a new `name` starts at version 1. The upload must be a `complete`, unused bank "
-       "upload of this Course (`409 upload-unusable` otherwise; see the notes for `upload-incomplete` and `upload-closed`). The Job's "
+       "upload of this Course. Parts missing give `409 upload-incomplete`; an expired or aborted upload gives `409 upload-closed`; "
+       "`409 upload-unusable` only for an upload that is already used, belongs to another Run or Course, or is the wrong kind. The Job's "
        "result carries `question_bank_id` and `version_no`.",
        idem="optional-key",
        body=json_body(S("QuestionBankVersionCreate"), {"version": ("A new version", {"upload_id": qb_upload["id"], "note": "Add week 3 questions"})}),
@@ -612,7 +660,8 @@ def build_paths():
     item_read = obj("ItemRead")
     op("GET", "/runs/{run}/items", "listRunItems", "Content", "Read the outline",
        "Visible Run, anonymous allowed",
-       "The outline for the caller, with `read` per item (flow 3). Not paged.", auth="anon", onb=False, forb=False,
+       "The outline for the caller, with `read` per item, decided by the flow 3 table (see `GET /runs/{run}/items/{item_id}`). Not paged. "
+       "Items marked `hidden` are left out, except for authors and moderators.", auth="anon", onb=False, forb=False,
        responses={"200": ok(200, "All items of the current revision the caller may know of.", S("OutlineItemList"),
                             {"items": [obj("OutlineItem")]})})
     op("GET", "/runs/{run}/items/{item_id}", "readItem", "Content", "Read an item",
@@ -620,7 +669,23 @@ def build_paths():
        "Decided by the flow 3 table. A public item returns `200` with the Item read JSON (`read.via` `public`, `read.href` on the CDN), "
        "whatever `Accept` says. A gated item returns `302` to a start URL on the content host, or `200` with the Item read JSON when "
        "`Accept: application/json` is sent. Refusals say what would help: `401 sign-in-required`, `403 enrolment-required` (`401` if "
-       "anonymous), `403 not-yet-available` with `available_from`. An item not in the current revision, or `hidden`, is `404`.",
+       "anonymous), `403 not-yet-available` with `available_from`. An item not in the current revision, or `hidden`, is `404`."
+       "\n\nThe flow 3 table, for one item of a visible Run. Rows are tried top to bottom; the first match decides. The permission "
+       "tests rest on section 7 point 18, not yet confirmed (assumed).\n\n"
+       "| # | Caller | Run access | Item | Result |\n|---|---|---|---|---|\n"
+       "| 1 | Any | Any | Not in current `item_ids` | `404` |\n"
+       "| 2 | Holds `run.write` or `run.approve` | Any | Any, including `hidden` | Gated. No schedule gate |\n"
+       "| 3 | Any | Any | `hidden` | `404` |\n"
+       "| 4 | Any, including anonymous | Any | `teaser` | Public |\n"
+       "| 5 | Holds `content.read_enrolled` | Any | `starts_at` passed | Gated |\n"
+       "| 6 | Holds `content.read_enrolled` | Any | `starts_at` not passed | `403 not-yet-available` |\n"
+       "| 7 | Any, including anonymous | `open`, audience `all` | Any | Public |\n"
+       "| 8 | Any, including anonymous | `preview`, audience `all` | `preview` | Public |\n"
+       "| 9 | Holds `content.read` | `open`, audience `run_auditor` | `starts_at` passed | Gated |\n"
+       "| 10 | Holds `preview.read` | `preview`, audience `run_auditor` | `preview`, `starts_at` passed | Gated |\n"
+       "| 11 | Holds the permission of row 9 or 10 | `open` or `preview`, audience `run_auditor` | Matches row 9 or 10 but not started | `403 not-yet-available` |\n"
+       "| 12 | Anonymous | `open` or `preview`, audience `run_auditor` | Would match row 9 or 10 when signed in | `401 sign-in-required` |\n"
+       "| 13 | Any | Any | Anything else | `403 enrolment-required` (`401` if anonymous) |",
        auth="anon", onb=False, forb=False, params=["Accept"],
        responses={"200": ok(200, "The Item read JSON.", S("ItemRead"), example_ref="ItemRead"),
                   "302": ok(302, "Gated item: redirect to the start URL on the content host.", headers=["ContentHostLocation"])},
@@ -629,7 +694,7 @@ def build_paths():
        "Flow 3 table",
        "One file of a multi-file item, by the flow 3 table: `302` to its address on the content host, or a SignedUrl as JSON with "
        "`Accept: application/json`. A public item answers as a gated one; clients should prefer `public_base` (assumed). A `path` "
-       "outside the item is `404`.",
+       "outside the item is `404`. The permission tests of the flow 3 table rest on section 7 point 18, not yet confirmed (assumed).",
        auth="anon", onb=False, forb=False, params=["FilePath", "Accept"],
        responses={"200": ok(200, "A SignedUrl to the file.", S("SignedUrl"), example_ref="SignedUrl"),
                   "302": ok(302, "Redirect to the file on the content host.", headers=["ContentHostLocation"])},
@@ -639,12 +704,16 @@ def build_paths():
     enrol = obj("Enrolment")
     op("POST", "/runs/{run}/enrolments", "enrolInRun", "Enrolments", "Enrol in a Run",
        "Signed in, on-boarded",
-       "Self-enrol (flow 4). No body. Refuses a minor (`403 minor-enrolment-blocked`), outside `enrol_opens_at` to `enrol_closes_at` "
-       "(`409 enrolment-closed`), at `capacity` (`409 run-full`), and with an active Enrolment (`409 already-enrolled`). Creates the "
-       "Enrolment and a `learner` grant at Run scope, or reactivates a `withdrawn` or `removed` one. `201` for a new Enrolment "
-       "(`Location` `/api/v1/enrolments/{id}`), `200` for a reactivation.",
+       "Self-enrol (flow 4), in one transaction. No body. The User must be active and on-boarded, and the Run visible (`404`). Refuses "
+       "a minor with `403 minor-enrolment-blocked` (section 7 point 20, not yet confirmed, assumed). The window decides, not the status: "
+       "the Run may be `scheduled`, `enrolling` or `running`, and outside `enrol_opens_at` to `enrol_closes_at` gets "
+       "`409 enrolment-closed`. At `capacity` gets `409 run-full`, and an active Enrolment `409 already-enrolled`. Creates the "
+       "Enrolment (`source` `self`, `joined_rev` the current revision) and a `learner` grant at Run scope, with `granted_by` the User "
+       "(assumed). Returns `201` (`Location` `/api/v1/enrolments/{id}`). A `withdrawn` or `removed` Enrolment is reactivated instead: "
+       "the same row keeps its progress, and gets `status` `enrolled`, `enrolled_at` now, `joined_rev` the current revision and "
+       "`source` `self`, with `200`. Reactivation rests on section 7 point 21, not yet confirmed (assumed).",
        forb=False, idem="optional-key",
-       responses={"200": ok(200, "A reactivated Enrolment.", S("Enrolment"), dict(enrol, joined_rev=3)),
+       responses={"200": ok(200, "A reactivated Enrolment (assumed).", S("Enrolment"), dict(enrol, joined_rev=3)),
                   "201": ok(201, "A new Enrolment.", S("Enrolment"), example_ref="Enrolment", headers=["Location"])},
        extra=[(403, "minor-enrolment-blocked"), (409, "enrolment-closed"), (409, "run-full"), (409, "already-enrolled")])
     op("GET", "/users/me/enrolments", "listMyEnrolments", "Enrolments", "List the caller's Enrolments",
@@ -655,27 +724,32 @@ def build_paths():
        responses={"200": ok(200, "The Enrolment.", S("Enrolment"), example_ref="Enrolment")})
     op("POST", "/enrolments/{id}/withdraw", "withdrawEnrolment", "Enrolments", "Withdraw",
        "Owner",
-       "Withdraw (flow 4): `status` becomes `withdrawn` and the `learner` grant ends. Progress stays. An Enrolment that is not `enrolled` "
-       "gets `409 invalid-transition` (assumed).",
+       "Withdraw (flow 4), in one transaction: `status` becomes `withdrawn` and the `learner` grant gets `valid_to` now. Progress and "
+       "attempts stay, and the User keeps reading what `run_auditor` allows. An Enrolment that is not `enrolled` gets "
+       "`409 invalid-transition` (assumed).",
        forb=False, idem="optional-key",
        responses={"200": ok(200, "The withdrawn Enrolment.", S("Enrolment"), dict(enrol, status="withdrawn"))},
        extra=[(409, "invalid-transition")])
     prog = obj("Progress")
     op("GET", "/enrolments/{id}/progress", "listProgress", "Enrolments", "List progress",
-       "Owner", "The Progress rows of the Enrolment. Paged, by the rule that every collection `GET` is paged (assumed).",
+       "Owner", "The Progress rows of the Enrolment, at most one per item. Paged like the rest. Moderators and authors see progress in "
+       "aggregate only, through a later reporting endpoint.",
        forb=False, params=["Cursor", "Limit"],
        responses={"200": ok(200, "A page of Progress rows.", S("ProgressList"), page(prog))})
     op("PUT", "/enrolments/{id}/progress/{item_id}", "recordProgress", "Enrolments", "Record progress on an item",
        "Owner, with `content.read_enrolled` on the Run",
        "Create or update the Progress row; `200` either way (assumed). The item must be in the current `item_ids`, not `hidden` (`404`), "
-       "and readable by row 5 of the flow 3 table. `state` moves only forward; a backward move is ignored and the current row returned, "
-       "so the call takes no `If-Match` (assumed).",
+       "and readable by row 5 of the flow 3 table. The insert takes a shared lock on the Run row, so it cannot race a revision append. "
+       "`state` moves only forward; a backward move is ignored and the current row returned, so the call takes no `If-Match` (assumed). "
+       "`content.read_enrolled` rests on section 7 point 18, not yet confirmed (assumed).",
        body=json_body(S("ProgressUpdate"), {"progress": ("Half way through a video", {"state": "in_progress", "last_position": 312})}),
        responses={"200": ok(200, "The Progress row.", S("Progress"), example_ref="Progress")},
        extra=[(403, "enrolment-required"), (403, "not-yet-available")])
     op("GET", "/enrolments/{id}/certificate", "getCertificate", "Enrolments", "Read the certificate",
        "Owner, with `certificate.read_own` on the Run",
-       "The Certificate. `download` is a short-lived SignedUrl to the PDF. `404` while there is no certificate.",
+       "The Certificate. `download` is a short-lived SignedUrl to the PDF. `404` while there is no certificate. A worker issues it "
+       "(Job `certificate.issue`) when `certificate_rules` are met (assumed). `certificate.read_own` rests on section 7 point 18, not "
+       "yet confirmed (assumed).",
        responses={"200": ok(200, "The Certificate.", S("Certificate"), example_ref="Certificate")})
 
     # 5.9 Platform -------------------------------------------------------------------------
@@ -705,7 +779,7 @@ def build_paths():
        responses={"200": ok(200, "A page of audit events.", S("AuditEventList"), page(ev))})
     op("GET", "/audit-events", "listAuditEvents", "Audit", "List audit events (bot subset)",
        "`audit.read`",
-       "The `GET` subset of the search. `from` and `to` bound `occurred_at` (`gte`, `lt`). The same scope rule applies.",
+       "The `GET` subset of the search. `from` and `to` bound `occurred_at` (`gte`, `lt`). The same scope rule applies. Audited (`audit.search`).",
        params=["QActor", "QAction", "QObjectId", "QFrom", "QTo", "Cursor", "Limit"],
        responses={"200": ok(200, "A page of audit events.", S("AuditEventList"), page(ev))})
     op("GET", "/healthz", "checkHealth", "Health", "Liveness",

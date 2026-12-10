@@ -21,7 +21,7 @@ PROBLEM_TYPES = [
     ("unsupported-media-type", 415, "The request `Content-Type` is not one the endpoint takes."),
     ("onboarding-required", 403, "On-boarding is not finished, and the call needs it."),
     ("email-not-allowed", 403, "The OIDC email does not match `email_pattern`, or is not verified."),
-    ("user-suspended", 403, "The caller's User is suspended."),
+    ("user-suspended", 403, "The caller's User is suspended. An `erasure_pending` User gets it too, except on `GET /users/me` and when polling their erasure Job (assumed)."),
     ("user-erased", 410, "The User was erased. Returned to the erased User's own calls and to any `org_admin` who addresses them. Others get `404`."),
     ("identity-locked", 409, "An identity field was changed after the lock."),
     ("invalid-transition", 409, "The resource is not in a state that allows this action. For Runs, `approve` with unmet preconditions also gives `missing`."),
@@ -30,7 +30,7 @@ PROBLEM_TYPES = [
     ("run-full", 409, "The Run has reached `capacity`."),
     ("already-enrolled", 409, "An active Enrolment exists."),
     ("minor-enrolment-blocked", 403, "The User is a minor (`is_minor`). Minors cannot enrol until the guardian model exists."),
-    ("enrolment-required", 403, "The item needs `content.read_enrolled` (an enrolment)."),
+    ("enrolment-required", 403, "The item needs `content.read_enrolled` (an enrolment). The permission rests on section 7 point 18, not yet confirmed (assumed)."),
     ("sign-in-required", 401, "The item is readable once signed in."),
     ("not-yet-available", 403, "The item's `starts_at` has not passed. Carries `available_from`."),
     ("upload-too-large", 413, "The declared `size_bytes` exceeds `upload_max_bytes`, or a part body exceeds `part_size`."),
@@ -42,7 +42,7 @@ PROBLEM_TYPES = [
     ("precondition-failed", 412, "`If-Match` does not match the current `ETag`."),
     ("idempotency-key-reuse", 422, "The same `Idempotency-Key` came with a different body."),
     ("idempotency-in-progress", 409, "A request with the same `Idempotency-Key` is still being processed."),
-    ("reauthentication-required", 401, "The token's `auth_time` is older than the call allows. Carries `WWW-Authenticate: Bearer error=\"insufficient_user_authentication\", max_age=300` (RFC 9470)."),
+    ("reauthentication-required", 401, "The token's `auth_time` is older than the call allows. Carries `WWW-Authenticate: Bearer error=\"insufficient_user_authentication\", max_age=300` (RFC 9470). For an unbounded query, `max_age` is the `unbounded_max_age` setting."),
     ("rate-limited", 429, "Carries `Retry-After`."),
     ("internal", 500, "Unexpected. Only the `request_id` is useful."),
 ]
@@ -50,7 +50,7 @@ PROBLEM_TYPES = [
 AUDIT_ACTIONS = [
     "user.create", "user.login", "user.onboard", "user.update", "user.identity_lock",
     "user.identity_correct", "user.suspend", "user.unsuspend", "user.read",
-    "user.erasure_request", "user.erase",
+    "user.erasure_request", "user.erase", "query.unbounded",
     "consent.grant", "consent.withdraw",
     "role.grant", "role.revoke", "role.create", "role.update",
     "org.update", "course.create", "course.update",
@@ -145,7 +145,7 @@ def build_schemas():
                    "description": "An item id, `ccc-rrr-ii`. The pattern is the default of the `item_id_format` platform setting; a change of the setting changes the pattern.",
                    "examples": ["a3f-0b2-07"]}
     s["RoleName"] = {"type": "string", "pattern": NAME_RE,
-                     "description": "A role name (pattern assumed). Roles in the data model: `run_auditor`, `learner`, `author`, `course_moderator`, `forum_moderator`, `org_admin`, `platform_admin`, `log_auditor`, `privacy_officer`.",
+                     "description": "A role name (pattern assumed). Roles in the data model: `run_auditor`, `learner`, `author`, `course_moderator`, `forum_moderator`, `org_admin`, `platform_admin`, `log_auditor`, `privacy_officer`, `repo_reader`, `unbounded_reader`.",
                      "examples": ["course_moderator"]}
     s["Permission"] = {"type": "string", "pattern": r"^[a-z]+(\.[a-z_]+)+(:([a-z][a-z0-9_]*|\*))?$",
                        "description": "A permission string, `noun.verb`. `role.grant` is qualified by the role handed out, as `role.grant:<role>`, or `role.grant:*` for any Org role. Unknown permission strings get `422 validation`.",
@@ -171,12 +171,12 @@ def build_schemas():
     s["TimestampInputOrNull"] = {"type": ["string", "null"], "format": "date-time", "pattern": TS_IN_RE,
                                  "description": "An instant sent to the API with an explicit offset, or null."}
     s["Cursor"] = {"type": "string", "minLength": 1,
-                   "description": "An opaque page cursor. It expires after 24 hours (assumed) and is bound to its filter and sort: using it with others gets `422 validation`.",
+                   "description": "An opaque, signed page cursor. It expires after 24 hours (assumed) and is bound to its filter and sort: using it with others gets `422 validation`. For lists that are not public it is also bound to the caller; another caller's cursor gets `422 validation`.",
                    "examples": ["eyJrIjoiLi4uIn0"]}
     s["CursorOrNull"] = {"type": ["string", "null"], "minLength": 1,
                          "description": "An opaque page cursor, or null. `next_cursor` is null on the last page."}
     s["Limit"] = {"type": "integer", "format": "int32", "minimum": 1, "maximum": 100, "default": 20,
-                  "description": "Page size. Default 20, maximum 100 (assumed)."}
+                  "description": "Page size. Default 20 (assumed). The maximum is the `page_size_max` setting (default 100, assumed), which can never exceed the fixed ceiling of 100. Above the maximum gets `422 validation`, and the problem carries the current maximum. Holders of `query.unbounded` may ask for more, or `limit=all`; this schema does not express that."}
     s["Meta"] = {"type": "object",
                  "description": "Unforeseen metadata as a JSON object. No secrets and no UIDAI-derived values.",
                  "examples": [{}]}
@@ -192,7 +192,7 @@ def build_schemas():
     s["RunKey"] = {"description": "A Run UUID or short form `ccc-rrr`.",
                    "anyOf": [S("Uuid"), S("RunShort")]}
     s["SettingKey"] = {"type": "string", "pattern": NAME_RE,
-                       "description": "A platform setting key. Known keys: `item_id_format`, `email_pattern`, `onboarding_window`, `upload_max_bytes`, `upload_part_size`, `upload_expiry`, `consent_notices`, `repo_ssh_url_base`.",
+                       "description": "A platform setting key. Known keys: `item_id_format`, `email_pattern`, `onboarding_window`, `upload_max_bytes`, `upload_part_size`, `upload_expiry`, `page_size_max`, `reserved_slugs`, `anonymous_result_cap`, `signed_in_result_cap`, `unbounded_max_age`, `repo_ssh_url_base`, `consent_notices`.",
                        "examples": ["upload_part_size"]}
 
     # Enums -----------------------------------------------------------------
@@ -214,12 +214,23 @@ def build_schemas():
     s["AccessAudience"] = {"type": ["string", "null"], "enum": ["all", "run_auditor", None],
                            "description": "`all` (anyone, signed in or not) or `run_auditor` (holders of the read permissions). Null exactly when `access_mode` is `closed`."}
     s["UploadStatus"] = enum(["open", "complete", "aborted", "expired"], "Status of an upload.")
-    s["JobKind"] = enum(JOB_KINDS, "Kind of Job (api.md section 3).")
+    s["JobKind"] = enum(JOB_KINDS, "Kind of Job (api.md section 3).\n\n"
+                        "| Kind | Started by | `result` on success |\n|---|---|---|\n"
+                        "| `revision.build` | `POST /runs/{run}/revisions` (`bundle`, `forge`) | `{\"rev_no\": 4}` |\n"
+                        "| `repo.create` | `POST /courses/{course}/runs` (the `201` carries `job`) | None (assumed) |\n"
+                        "| `repo.sync_access` | Grant, Run status or User status changes (the forge revocation cascade). Name assumed | None (assumed) |\n"
+                        "| `qb.build` | `POST /courses/{course}/question-banks/{name}/versions` | `{\"question_bank_id\": \"...\", \"version_no\": 2}` |\n"
+                        "| `run.purge` | `POST /runs/{run}/suspend` | `{\"purged\": true}` |\n"
+                        "| `run.rebuild_public` | `POST /runs/{run}/restore`, any change of access, a new revision of a public Run | `{\"rev_no\": 4}` |\n"
+                        "| `run.status_move` | System, at the Run's dates | `{\"from\": \"scheduled\", \"to\": \"enrolling\"}` |\n"
+                        "| `certificate.issue` | System, when `certificate_rules` are met | `{\"serial\": \"...\"}` |\n"
+                        "| `user.erasure` | `POST /users/me/erasure` | `{\"erased\": true}` |\n"
+                        "| `system.identity_lock` | System, at `onboarding_ends_at` | `{\"user\": {\"id\": \"...\"}}` |")
     s["JobStatus"] = enum(["queued", "processing", "succeeded", "failed"], "Status of a Job.")
     s["ReadVia"] = enum(["public", "gated", "none"], "How an item is read: from the CDN, through the content host, or not at all now.")
     s["EnrolmentStatus"] = enum(["enrolled", "completed", "withdrawn", "removed"], "Status of an Enrolment.")
     s["EnrolmentSource"] = enum(["self", "hei", "admin"],
-                                "How the Enrolment was made (values assumed). `admin` when a `learner` grant is made through the API by someone else.")
+                                "How the Enrolment was made (values assumed). `admin` when a `learner` grant is made through the API by someone else. That path rests on section 7 point 21, not yet confirmed (assumed).")
     s["ProgressState"] = enum(["not_started", "in_progress", "done"],
                               "Progress on one item. Moves only forward (assumed).")
     s["CertificateStatus"] = enum(["valid", "revoked"], "Status of a Certificate.")
@@ -326,14 +337,14 @@ def build_schemas():
     s["User"] = obj(["id", "legal_name", "date_of_birth", "is_minor", "email", "apaar_abc_id", "status",
                      "onboarding", "grants", "meta", "created_at", "updated_at"], {
         "id": S("Uuid"),
-        "legal_name": {"type": ["string", "null"], "description": "The name from the OIDC token, taken at on-boarding. Null until then (assumed). Locked after the window."},
-        "date_of_birth": {"allOf": [S("DateOrNull")], "description": "Null until on-boarding (assumed). Locked after the window."},
-        "is_minor": {"type": ["boolean", "null"], "description": "Derived from `date_of_birth`. Null until on-boarding (assumed)."},
+        "legal_name": {"type": ["string", "null"], "description": "The name from the OIDC token, taken at on-boarding. Null until then. Locked after the window."},
+        "date_of_birth": {"allOf": [S("DateOrNull")], "description": "Null until on-boarding finishes. Locked after the window."},
+        "is_minor": {"type": ["boolean", "null"], "description": "Derived from `date_of_birth`. Null until on-boarding finishes."},
         "email": {"type": "string", "format": "email", "description": "From OIDC."},
         "apaar_abc_id": {"type": ["string", "null"], "description": "Optional APAAR/ABC id. Format to confirm."},
-        "status": S("UserStatus"),
+        "status": {"allOf": [S("UserStatus")], "description": "A `suspended` or `erasure_pending` User gets `403 user-suspended` (assumed); an `erased` User gets `410 user-erased`."},
         "onboarding": S("Onboarding"),
-        "grants": {"type": "array", "items": S("RoleGrant"), "description": "The User's active grants."},
+        "grants": {"type": "array", "items": S("RoleGrant"), "description": "The User's active grants. A User can always read their own grants here."},
         "notices": {"type": "array", "maxItems": 20, "items": S("Notice"),
                     "description": "Unread Notices, newest first, at most 20 (assumed). Only on the caller's own profile."},
         "meta": S("Meta"),
@@ -373,7 +384,7 @@ def build_schemas():
         "created_at": S("Timestamp"),
         "updated_at": S("Timestamp"),
     }, "An Org (an HEI or a partner). Returned with an `ETag`.")
-    s["RoleGrant"] = obj(["id", "user", "role", "scope", "granted_by", "valid_from", "valid_to", "created_at"], {
+    s["RoleGrant"] = obj(["id", "user", "role", "scope", "granted_by", "valid_from", "valid_to", "created_at", "updated_at"], {
         "id": S("Uuid"),
         "user": S("UserRef"),
         "role": S("RoleName"),
@@ -382,7 +393,8 @@ def build_schemas():
         "valid_from": S("Timestamp"),
         "valid_to": {"allOf": [S("TimestampOrNull")], "description": "Null means open-ended. Set when the grant is ended."},
         "created_at": S("Timestamp"),
-    }, "A grant of one role to one User at one scope. Never deleted; ended by setting `valid_to`. Append-only, so no `ETag`.")
+        "updated_at": {"allOf": [S("Timestamp")], "description": "Assumed, by the rule that mutable objects carry it: `valid_to` changes when the grant ends."},
+    }, "A grant of one role to one User at one scope. Never deleted; ended by setting `valid_to` through `POST /role-grants/{id}/end`. No `ETag`.")
     s["RoleGrantArray"] = {"type": "array", "minItems": 1, "items": S("RoleGrant"),
                            "description": "The grants made, in the order of `roles`."}
     s["Role"] = obj(["id", "name", "permissions", "created_at", "updated_at"], {
@@ -401,7 +413,7 @@ def build_schemas():
     s["Setting"] = obj(["id", "key", "value", "updated_by", "created_at", "updated_at"], {
         "id": S("Uuid"),
         "key": S("SettingKey"),
-        "value": {"description": "Any JSON value, validated per key. The known keys are typed below (shapes assumed)."},
+        "value": {"description": "Any JSON value, validated per key. The known keys are typed below (shapes assumed). Defaults: `onboarding_window` `P7D`; `upload_max_bytes` 2 GiB, `upload_part_size` 8 MiB (at least 5 MiB), `upload_expiry` `P1D` (assumed); `page_size_max` 100, can only lower the fixed ceiling of 100 (assumed); `anonymous_result_cap` 500, `signed_in_result_cap` 5000 (assumed); `unbounded_max_age` 3600 seconds (assumed). `reserved_slugs` can only add to the fixed minimum list. `email_pattern` is one platform-wide pattern; several Orgs are joined with `|`."},
         "updated_by": S("UserRef"),
         "created_at": S("Timestamp"),
         "updated_at": S("Timestamp"),
@@ -413,6 +425,11 @@ def build_schemas():
             {"if": kind_is("key", "upload_max_bytes"), "then": {"properties": {"value": {"type": "integer", "format": "int64", "minimum": 1}}}},
             {"if": kind_is("key", "upload_part_size"), "then": {"properties": {"value": {"type": "integer", "format": "int32", "minimum": 5242880}}}},
             {"if": kind_is("key", "upload_expiry"), "then": {"properties": {"value": S("Duration")}}},
+            {"if": kind_is("key", "page_size_max"), "then": {"properties": {"value": {"type": "integer", "format": "int32", "minimum": 1, "maximum": 100}}}},
+            {"if": kind_is("key", "reserved_slugs"), "then": {"properties": {"value": {"type": "array", "uniqueItems": True, "items": S("Slug")}}}},
+            {"if": kind_is("key", "anonymous_result_cap"), "then": {"properties": {"value": {"type": "integer", "format": "int32", "minimum": 1}}}},
+            {"if": kind_is("key", "signed_in_result_cap"), "then": {"properties": {"value": {"type": "integer", "format": "int32", "minimum": 1}}}},
+            {"if": kind_is("key", "unbounded_max_age"), "then": {"properties": {"value": {"type": "integer", "format": "int32", "minimum": 0}}}},
             {"if": kind_is("key", "repo_ssh_url_base"), "then": {"properties": {"value": {"type": "string", "format": "uri", "pattern": "^ssh://.*[^/]$"}}}},
             {"if": kind_is("key", "consent_notices"), "then": {"properties": {"value": {"type": "array", "items": S("ConsentNotice")}}}},
         ])
@@ -436,7 +453,9 @@ def build_schemas():
         "current_rev": {"type": ["integer", "null"], "format": "int32", "minimum": 1,
                         "description": "The revision learners are served. Null for a `draft` with no revision yet."},
         "public_base": {"type": ["string", "null"], "format": "uri",
-                        "description": "Base URL of the public copy on the CDN. Null when the public copy holds nothing (assumed: always present)."},
+                        "description": "Base URL of the public copy on the CDN. The public copy holds all items but `hidden` for `open` with audience `all`, `teaser` and `preview` items for `preview` with audience `all`, and `teaser` items otherwise. Null when the public copy holds nothing (assumed: always present)."},
+        "repo_ssh_url": {"type": "string", "format": "uri", "readOnly": True,
+                         "description": "The Run's forge repository for `git` over SSH. Read-only and shown only to callers with `run.write` (assumed). Not stored: the setting `repo_ssh_url_base`, then `/<org_id>-<ccc>/<rrr>.git`. The repository exists once the `repo.create` Job succeeds."},
         "created_at": S("Timestamp"),
         "updated_at": S("Timestamp"),
     }
@@ -445,7 +464,7 @@ def build_schemas():
         "then": {"properties": {"access_audience": {"type": "null"}}},
         "else": {"properties": {"access_audience": {"type": "string"}}},
     }
-    s["RunSummary"] = obj(list(run_props), run_props,
+    s["RunSummary"] = obj([k for k in run_props if k != "repo_ssh_url"], run_props,
                           "A Run without `certificate_rules`, `meta`, `approved_by` and `approved_at`. Used in `current_runs`.",
                           allOf=[access_rule])
     s["Run"] = {
@@ -455,11 +474,10 @@ def build_schemas():
             "meta": {"allOf": [S("Meta")], "description": "`meta.suspended_from` keeps the status to restore."},
             "approved_by": {"anyOf": [S("UserRef"), {"type": "null"}]},
             "approved_at": S("TimestampOrNull"),
-            "repo_ssh_url": {"type": "string", "format": "uri", "readOnly": True, "description": "Only for callers with `run.write`. The setting `repo_ssh_url_base`, then `/<org_id>-<ccc>/<rrr>.git`."},
-            "job": {"allOf": [S("JobRef")], "description": "Only on the `201` of Run creation and the `200` of `suspend`, `restore`, and a `PATCH` that changes access."},
+            "job": {"allOf": [S("JobRef")], "description": "Only on the `201` of Run creation (the `repo.create` Job), and on the `200` of `suspend`, `restore` and a `PATCH` that changes access. The `200` cases rest on section 7 point 17, not yet confirmed (assumed)."},
         }}],
     }
-    s["RunWithJob"] = {"description": "A Run with the Job the action started.",
+    s["RunWithJob"] = {"description": "A Run with the Job the call started: `repo.create` on Run creation; `run.purge` or `run.rebuild_public` on `suspend` and `restore` (assumed, section 7 point 17).",
                        "allOf": [S("Run"), {"type": "object", "required": ["job"], "properties": {"job": S("JobRef")}}]}
     s["Course"] = obj(["id", "code", "slug", "org", "title", "summary", "meta", "current_runs", "created_at", "updated_at"], {
         "id": S("Uuid"),
@@ -495,9 +513,9 @@ def build_schemas():
         "item_ids": {"type": "array", "uniqueItems": True, "items": S("ItemId")},
         "schedule": S("Schedule"),
         "question_bank": {"anyOf": [S("QuestionBankVersionRef"), {"type": "null"}], "description": "Null when the revision names none."},
-        "source_repo": {"type": ["string", "null"], "format": "uri", "description": "Forge repository, or null for a plain upload."},
+        "source_repo": {"type": ["string", "null"], "format": "uri", "description": "The Run's forge repository the revision was built from. Set for `bundle` revisions too, because an upload is committed to the repository first. Null only when no source is recorded (assumed)."},
         "source_commit": {"type": ["string", "null"], "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$",
-                          "description": "Full commit SHA (format assumed), or null for a plain upload."},
+                          "description": "The full commit SHA the revision was built from (format assumed). For a `bundle`, the commit the worker made. Null only when no source is recorded (assumed)."},
         "manifest": {"type": "object", "description": "Parsed from the bundle. Only with `?include=manifest`."},
     }, "One entry of the Run's append-only revision list. Addressed by `rev_no`; it has no `id` of its own.")
     s["ScheduleEntryInput"] = obj(["starts_at", "ends_at"], {
@@ -511,10 +529,10 @@ def build_schemas():
         "upload_id": {"allOf": [S("Uuid")], "description": "A `complete`, unused upload made for this Run."},
         "note": {"type": "string", "minLength": 1},
         "question_bank_id": {"allOf": [S("UuidOrNull")], "description": "A version of a bank of the Run's Course, or `422 validation`."},
-    }, "A revision from an uploaded ZIP. Built by a worker: `202` with a Job.")
+    }, "A revision from an uploaded ZIP. Built by a worker: `202` with a Job. The worker commits the upload to the Run's repository on top of the latest head and builds from that commit. It checks the whole-file `sha256`, and fails the Job with `validation` on a mismatch.")
     s["RevisionCreateForge"] = obj(["kind", "source_commit", "note"], {
         "kind": {"const": "forge"},
-        "source_commit": {"type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$", "description": "Full commit SHA (assumed)."},
+        "source_commit": {"type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$", "description": "A full commit SHA (length assumed) on a protected branch of the Run's own repository. Otherwise the Job fails with `validation`."},
         "note": {"type": "string", "minLength": 1},
         "question_bank_id": {"allOf": [S("UuidOrNull")], "description": "A version of a bank of the Run's Course, or `422 validation`."},
     }, "A revision built from a forge commit. Built by a worker: `202` with a Job.")
@@ -552,11 +570,12 @@ def build_schemas():
         "created_at": S("Timestamp"),
         "updated_at": S("Timestamp"),
     }, "A multipart upload through the API.")
-    s["QuestionBankVersionSummary"] = obj(["id", "course", "name", "version_no", "sha256", "created_by", "created_at"], {
-        "id": {"allOf": [S("Uuid")], "description": "The `question_bank_id` a revision names."},
+    s["QuestionBankVersionSummary"] = obj(["id", "course", "name", "version_no", "note", "sha256", "created_by", "created_at"], {
+        "id": {"allOf": [S("Uuid")], "description": "The `question_bank_id` a revision names. Got from the `qb.build` Job result or the version list."},
         "course": S("CourseRef"),
         "name": S("Slug"),
         "version_no": {"type": "integer", "format": "int32", "minimum": 1},
+        "note": {"type": ["string", "null"], "description": "The note given when the version was created, or null."},
         "sha256": S("Sha256Hex"),
         "created_by": S("UserRef"),
         "created_at": S("Timestamp"),
@@ -600,11 +619,11 @@ def build_schemas():
         "updated_at": {"allOf": [S("Timestamp")], "description": "Assumed, by the data model's rule for mutable tables."},
         "started_at": S("TimestampOrNull"),
         "finished_at": S("TimestampOrNull"),
-        "result": {"anyOf": [S("JobResult"), {"type": "null"}], "description": "Set on success."},
+        "result": {"anyOf": [S("JobResult"), {"type": "null"}], "description": "Set on success, by `kind` (see JobKind). Null for `repo.create` and `repo.sync_access`, which have no result (assumed)."},
         "problem": {"anyOf": [S("Problem"), {"type": "null"}], "description": "Set on failure: the problem a synchronous error would have been."},
         "warnings": {"type": "array", "items": {"type": "object"},
                      "description": "Non-blocking findings, such as WCAG failures. Shape not fixed yet (assumed: open objects)."},
-    }, "Status of asynchronous work. Poll it at its `Location`.")
+    }, "Status of asynchronous work. Poll it at its `Location`; webhooks are future. Job rows are deleted after 30 days (assumed).")
 
     # Content ----------------------------------------------------------------------
     s["ReadInfo"] = obj(["allowed", "via", "href", "expires_at"], {
@@ -646,7 +665,7 @@ def build_schemas():
     }, "A single short-lived file URL.")
 
     # Enrolments ---------------------------------------------------------------
-    s["Enrolment"] = obj(["id", "user", "run", "status", "enrolled_at", "joined_rev", "source", "created_at", "updated_at"], {
+    s["Enrolment"] = obj(["id", "user", "run", "status", "enrolled_at", "joined_rev", "source", "progress_summary", "created_at", "updated_at"], {
         "id": S("Uuid"),
         "user": S("UserRef"),
         "run": S("RunRef"),
@@ -684,15 +703,15 @@ def build_schemas():
     s["AuditObject"] = obj(["type", "id"], {
         "type": {"type": "string", "enum": ["user", "consent", "role_grant", "role", "org", "course", "run", "upload", "question_bank", "enrolment", "certificate", "setting"], "description": "The entity type the action changes or reads. Closed enum."},
         "id": S("Uuid"),
-    }, "The object of an audit event.")
+    }, "The object of an audit event: the thing the action changes or reads. For example, `revision.append` has the Run, with `rev_no` in `detail`, and `qb.append` has the question bank. For settings and roles, which the API addresses by key or name, `id` is the row's UUID and `detail` holds the key or name.")
     s["AuditEvent"] = obj(["id", "occurred_at", "actor", "action", "object", "org", "run", "client_ip", "request_id", "detail"], {
         "id": S("Uuid"),
         "occurred_at": S("Timestamp"),
         "actor": {"anyOf": [S("UserRef"), {"type": "null"}], "description": "Null for system events."},
         "action": S("AuditAction"),
-        "object": {"anyOf": [S("AuditObject"), {"type": "null"}], "description": "The object of the action. Null for audit.search and query.unbounded."},
-        "org": {"anyOf": [S("OrgRef"), {"type": "null"}], "description": "Set at write time from the target. Null for platform-level events."},
-        "run": {"anyOf": [S("RunRef"), {"type": "null"}], "description": "Set at write time from the target. Null when there is no Run."},
+        "object": {"anyOf": [S("AuditObject"), {"type": "null"}], "description": "The object of the action. Null for `audit.search` and `query.unbounded`, whose `detail` holds the endpoint and the filter."},
+        "org": {"anyOf": [S("OrgRef"), {"type": "null"}], "description": "Set at write time from the target, never updated. Null for platform-level events. For `audit.search` and `query.unbounded`, set when the search is limited to one Org."},
+        "run": {"anyOf": [S("RunRef"), {"type": "null"}], "description": "Set at write time from the target, never updated. Null when there is no Run. For `audit.search` and `query.unbounded`, set when the search is limited to one Run."},
         "client_ip": {"type": ["string", "null"], "description": "Real client IP (IPv4 or IPv6) from the trusted edge header. Null for system events (assumed)."},
         "request_id": {"anyOf": [S("RequestId"), {"type": "null"}], "description": "Null for system events (assumed)."},
         "detail": {"type": "object", "description": "Action-specific detail. No secrets and no unnecessary personal data."},
@@ -744,7 +763,7 @@ def build_schemas():
         "external_ref": {"type": ["string", "null"]},
     }, "JSON Merge Patch of an Org. `kind` is not changed through the API (assumed).")
     s["CourseCreate"] = obj(["slug", "title"], {
-        "slug": {"allOf": [S("Slug")], "maxLength": 40, "pattern": "^[a-z]", "description": "Starts with a letter, 3 to 40 characters. A slug in the fixed reserved list or the `reserved_slugs` setting gets `422 validation`."},
+        "slug": {"allOf": [S("Slug")], "maxLength": 40, "pattern": "^[a-z]", "description": "Pattern `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`, 3 to 40 characters (length assumed). A slug that breaks the rule, or is reserved, gets `422 validation`. Reserved: the fixed minimum list (`search`, `new`, `me`, `admin`, `api`, `runs`, `items`, `settings`, `courses`, `orgs`) plus the `reserved_slugs` setting."},
         "title": {"type": "string", "minLength": 1},
         "summary": {"type": "string", "description": "Defaults to an empty string (assumed)."},
         "meta": {"allOf": [S("Meta")], "description": "Defaults to `{}` (assumed)."},
@@ -769,7 +788,7 @@ def build_schemas():
     s["RunCreate"] = {
         "description": "Body of `POST /courses/{course}/runs`. Only `name` is required. Absent fields default to null, and `access_mode` to `closed` (assumed).",
         "allOf": [S("RunPatch"), {"type": "object", "required": ["name"], "properties": {"name": {"type": "string", "minLength": 1},
-            "fork_of": {"type": ["string", "null"], "description": "Run id or `ccc-rrr` whose repository is copied into the new one. Needs `repo.read` on it. Null for an empty repository."}}}],
+            "fork_of": {"anyOf": [S("RunKey"), {"type": "null"}], "description": "A Run id or `ccc-rrr` whose repository is copied into the new one. The caller needs `repo.read` on it, else `403 forbidden` (assumed). Null for an empty repository."}}}],
         "if": {"properties": {"access_mode": {"enum": ["open", "preview"]}}, "required": ["access_mode"]},
         "then": {"required": ["access_audience"], "properties": {"access_audience": {"type": "string"}}},
         "else": {"properties": {"access_audience": {"type": "null"}}},
@@ -778,9 +797,9 @@ def build_schemas():
         "size_bytes": {"type": "integer", "format": "int64", "minimum": 1, "description": "Above `upload_max_bytes` gets `413 upload-too-large`."},
         "sha256": {"allOf": [S("Sha256Hex")], "description": "The whole file's SHA-256."},
     }, "Body of an upload create.")
-    s["QuestionBankVersionCreate"] = obj(["upload_id", "note"], {
+    s["QuestionBankVersionCreate"] = obj(["upload_id"], {
         "upload_id": {"allOf": [S("Uuid")], "description": "A `complete`, unused bank upload of this Course."},
-        "note": {"type": "string", "minLength": 1},
+        "note": {"type": ["string", "null"], "description": "Kept on the version. Null or absent gives a null `note` (assumed)."},
     }, "Body of `POST /courses/{course}/question-banks/{name}/versions`.")
     s["ProgressUpdate"] = obj(["state"], {
         "state": S("ProgressState"),
@@ -811,7 +830,7 @@ def build_schemas():
         "user": S("UuidMatch"),
         "role": S("RoleNameMatch"),
         "scope_type": S("ScopeType"),
-        "scope_id": {"allOf": [S("Uuid")], "description": "UUID only (assumed)."},
+        "scope_id": {"type": "string", "minLength": 1, "description": "A UUID, or the short form of a Course or Run, as in the `GET` subset (assumed)."},
         "active": {"type": "boolean", "description": "Whether `valid_from <= now() < valid_to`."},
         "valid_from": S("TimestampRange"),
         "valid_to": S("TimestampRange"),

@@ -3,7 +3,7 @@
   "info": {
     "title": "Commons MOOC platform API",
     "version": "1.0.0-draft",
-    "description": "HTTP API of the Commons MOOC platform, served at `/api/v1`.\n\n**Status: draft.** Every endpoint of `docs/api.md` section 5 is described,\nexcept the internal gated-auth endpoint of flow 3, which is not public. Open\npoints are in `docs/notes/api-json-assumptions.md`.\n\n**Operation extensions.** `x-permission` gives the permission the call checks,\nas in api.md section 5. `x-idempotency` is `optional-key` (takes an optional\n`Idempotency-Key`), `safe` (read-only) or `idempotent` (safe to retry as is).\n`x-if-match` is `required` when the call needs `If-Match`, else `none`.\n\n**Sources.** `docs/api.md` is the authority for paths, bodies, headers, status\ncodes, permissions, problem types, enums and flows. `docs/data-model.md` is the\nauthority for entity fields, types and enums. Choices the documents leave open\nare listed in `docs/notes/api-json-assumptions.md`.\n\n**Format.** JSON (`application/json`) in and out. `PATCH` takes JSON Merge Patch\n(`application/merge-patch+json`, RFC 7396). Errors are RFC 9457 problem details\n(`application/problem+json`). Field names are `snake_case`.\n\n**Time.** Output instants are ISO 8601 with the IST offset `+05:30`. Input must\ncarry an explicit offset (`Z` and others are accepted and converted); input\nwithout one gets `422 validation`. Dates are `YYYY-MM-DD`. Durations are ISO\n8601 (`PT15M`).\n\n**Ids.** UUIDs in lowercase. A Course is addressed by UUID or `slug`, a Run by\nUUID or `ccc-rrr`, an item by `ccc-rrr-ii`, a role by `name`, a setting by\n`key`. A reference to another object is an object (`{\"id\": ...}`) in\nresponses and a scalar id in request bodies.\n\n**Pagination.** Collections are paged with an opaque `cursor` and `limit`\n(default 20, maximum `page_size_max`, at most 100). Pages are\n`{\"items\": [...], \"next_cursor\": ...}`; `next_cursor` is null on the last page.\nThere are no totals. Cursors are signed. One query returns at most\n`anonymous_result_cap` rows (anonymous) or `signed_in_result_cap` rows over\nall its pages; then `truncated` is true. A caller with `query.unbounded` is\nexempt, is audited, and needs a recent sign-in (`unbounded_max_age`).\n\n**Search.** `POST .../search` takes `{\"filter\", \"sort\", \"limit\", \"cursor\"}`.\nFilters support equality, `{\"in\": [...]}`, ranges (`gte`, `lte`, `gt`, `lt`)\nand `q`. A leading `-` in `sort` means descending. An unknown field or\noperator gets `422 validation`.\n\n**Concurrency.** Users (own), Orgs, Courses, Runs, Roles and Settings carry a\nstrong `ETag`. `PATCH` and `PUT` on them need `If-Match`: `428` when missing,\n`412` when stale. State actions take no `If-Match`.\n\n**Retries.** Create, Job-starting and action `POST`s take an optional\n`Idempotency-Key` (a client UUID, caller-scoped, kept 24 hours). Reuse with a\ndifferent body gets `422 idempotency-key-reuse`; a retry while the first is in\nflight gets `409 idempotency-in-progress`.\n\n**Request ids.** Every response carries `X-Request-Id`. A client value of 8 to\n64 characters of `[A-Za-z0-9_-]` is kept; any other is replaced.\n\n**Authentication and permissions.** Tokens come from the platform's OIDC\nissuer (authorization code flow with PKCE) and are sent as `Authorization:\nBearer <JWT>`. OAuth scopes are not used: every security requirement lists no\nscopes. Access is decided per call by the caller's role grants, which give\npermissions at a scope (run, course, org, platform; a grant at a containing\nscope applies). The permission each operation checks is given in its\ndescription and in `x-permission`. Calls that allow anonymous callers list an\nempty requirement `{}`. A resource the caller may not see gets `404`, never\n`403`.\n\n**Placeholders.** The server URL, the problem type base\n`https://commons.example/problems/`, the OIDC discovery URL, the contact and\nthe licence are placeholders, fixed before release.\n",
+    "description": "HTTP API of the Commons MOOC platform, served at `/api/v1`.\n\n**Status: draft.** Every endpoint of `docs/api.md` section 5 is described,\nexcept the internal gated-auth endpoint of flow 3, which is not public. Open\npoints are in `docs/notes/api-json-assumptions.md`.\n\n**Operation extensions.** `x-permission` gives the permission the call checks,\nas in api.md section 5. `x-idempotency` is `optional-key` (takes an optional\n`Idempotency-Key`), `safe` (read-only) or `idempotent` (safe to retry as is).\n`x-if-match` is `required` when the call needs `If-Match`, else `none`.\n\n**Sources.** `docs/api.md` is the authority for paths, bodies, headers, status\ncodes, permissions, problem types, enums and flows. `docs/data-model.md` is the\nauthority for entity fields, types and enums. Choices the documents leave open\nare listed in `docs/notes/api-json-assumptions.md`.\n\n**Format.** JSON (`application/json`) in and out. `PATCH` takes JSON Merge Patch\n(`application/merge-patch+json`, RFC 7396). Errors are RFC 9457 problem details\n(`application/problem+json`). Field names are `snake_case`.\n\n**Time.** Output instants are ISO 8601 with the IST offset `+05:30`. Input must\ncarry an explicit offset (`Z` and others are accepted and converted); input\nwithout one gets `422 validation`. Dates are `YYYY-MM-DD`. Durations are ISO\n8601 (`PT15M`).\n\n**Ids.** UUIDs in lowercase. A Course is addressed by UUID or `slug`, a Run by\nUUID or `ccc-rrr`, an item by `ccc-rrr-ii`, a role by `name`, a setting by\n`key`. A reference to another object is an object (`{\"id\": ...}`) in\nresponses and a scalar id in request bodies.\n\n**Pagination.** Collections are paged with an opaque `cursor` and `limit`\n(default 20, assumed). The maximum is the `page_size_max` setting, which can\nnever exceed the fixed ceiling of 100. A larger `limit` gets `422 validation`,\nand the problem carries the current maximum. Pages are\n`{\"items\": [...], \"next_cursor\": ...}`; `next_cursor` is null on the last page.\nThere are no totals. Lists sort by `-created_at` unless the call says\notherwise. Cursors are signed, expire, and are bound to their filter and sort;\nfor lists that are not public they are also bound to the caller. One query\nreturns at most `anonymous_result_cap` rows (anonymous) or\n`signed_in_result_cap` rows over all its pages; then `truncated` is true.\n\n**Unbounded queries.** A caller whose grants give `query.unbounded` at the\nscope of the list (the `unbounded_reader` role) skips the result caps and may\nsend a larger `limit` or `limit=all`. A page then holds at most 10,000 rows\n(assumed), and `limit=all` gives pages of that size. Each such query is\naudited (`query.unbounded`). It needs a sign-in within `unbounded_max_age`\n(3600 seconds, assumed), else `401 reauthentication-required` with\n`max_age` set to that value.\n\n**Search.** `POST .../search` takes `{\"filter\", \"sort\", \"limit\", \"cursor\"}`.\nFilters support equality, `{\"in\": [...]}`, ranges (`gte`, `lte`, `gt`, `lt`)\nand `q`. A leading `-` in `sort` means descending. An unknown field or\noperator gets `422 validation`.\n\n**Concurrency.** Users (own), Orgs, Courses, Runs, Roles and Settings carry a\nstrong `ETag`. `PATCH` and `PUT` on them need `If-Match`: `428` when missing,\n`412` when stale. State actions take no `If-Match`.\n\n**Jobs.** Slow work runs in a worker and is tracked by a Job. Calls that only\nstart work return `202` with the Job and a `Location`. Run creation returns\n`201` with the Run and a `job` member (`repo.create`). Run `suspend`, `restore`\nand a `PATCH` that changes access return `200` with the Run and a `job`\nmember; this rests on section 7 point 17, not yet confirmed (assumed).\n\n**Retries.** Create, Job-starting and action `POST`s take an optional\n`Idempotency-Key` (a client UUID, caller-scoped, kept 24 hours). Reuse with a\ndifferent body gets `422 idempotency-key-reuse`; a retry while the first is in\nflight gets `409 idempotency-in-progress`.\n\n**Request ids.** Every response carries `X-Request-Id`. A client value of 8 to\n64 characters of `[A-Za-z0-9_-]` is kept; any other is replaced.\n\n**Authentication and permissions.** Tokens come from the platform's OIDC\nissuer (authorization code flow with PKCE) and are sent as `Authorization:\nBearer <JWT>`. OAuth scopes are not used: every security requirement lists no\nscopes. Access is decided per call by the caller's role grants, which give\npermissions at a scope (run, course, org, platform; a grant at a containing\nscope applies). The permission each operation checks is given in its\ndescription and in `x-permission`. Calls that allow anonymous callers list an\nempty requirement `{}`. A resource the caller may not see gets `404`, never\n`403`.\n\n**Placeholders.** The server URL, the problem type base\n`https://commons.example/problems/`, the OIDC discovery URL, the contact and\nthe licence are placeholders, fixed before release.\n",
     "contact": {
       "name": "Placeholder: the API owners, to be named before release"
     },
@@ -61,7 +61,7 @@
     {
       "name": "Catalogue",
       "summary": "Public listing and search of Courses.",
-      "description": "Public catalogue reads: Courses with their current Runs, by Org, list or search.",
+      "description": "Public catalogue reads: Courses with their current Runs, by Org, list or search. These endpoints rest on section 7 point 16, not yet confirmed (assumed).",
       "kind": "nav"
     },
     {
@@ -141,7 +141,7 @@
       "get": {
         "operationId": "getMe",
         "summary": "Read the caller's User",
-        "description": "The caller's profile, grants, on-boarding state and the notices to show. The first authenticated call creates the User and its platform `run_auditor` grant (flow 1). Exempt from the on-boarding gate. Returned with an `ETag`.\n\n**Permission:** Signed in.",
+        "description": "The caller's profile, grants, on-boarding state and the notices to show. The first authenticated call creates the User and its platform `run_auditor` grant, with `granted_by` null (flow 1). Exempt from the on-boarding gate. An `erasure_pending` User may still call it (assumed); an `erased` User gets `410 user-erased`. Returned with an `ETag`.\n\n**Permission:** Signed in.",
         "tags": [
           "Users"
         ],
@@ -317,7 +317,7 @@
       "post": {
         "operationId": "finishOnboarding",
         "summary": "Finish on-boarding",
-        "description": "Finish, or redo inside the window, on-boarding (flow 1). Checks `email_verified` and `email_pattern` (`403 email-not-allowed`, nothing saved). Sets `legal_name` from the token, saves `date_of_birth` and the consent rows, and sets `onboarding_finished_at`, in one transaction. A grant of every `required` purpose is needed, and the notice sent must be the one offered, or `422 validation`. After the window, `409 identity-locked`.\n\n**Permission:** Signed in.",
+        "description": "Finish, or redo inside the window, on-boarding (flow 1). Checks `email_verified` and `email_pattern` (`403 email-not-allowed`, nothing saved). Sets `legal_name` from the token, saves `date_of_birth` and the consent rows, and sets `onboarding_finished_at`, in one transaction. A grant of every `required` purpose is needed, and the notice sent must be the one offered, or `422 validation`. Inside the window it may be sent again: `legal_name` is re-read from the token, and `date_of_birth` and `apaar_abc_id` can change (assumed). After the window, `409 identity-locked`. A minor finishes on-boarding but cannot enrol.\n\n**Permission:** Signed in.",
         "tags": [
           "Users"
         ],
@@ -498,7 +498,7 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated",
-            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`."
+            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`, `reauthentication-required`. `reauthentication-required` only for a `query.unbounded` caller who asks for more than a normal page and whose `auth_time` is older than `unbounded_max_age`."
           },
           "403": {
             "$ref": "#/components/responses/Forbidden",
@@ -696,7 +696,7 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated",
-            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`."
+            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`, `reauthentication-required`. `reauthentication-required` only for a `query.unbounded` caller who asks for more than a normal page and whose `auth_time` is older than `unbounded_max_age`."
           },
           "403": {
             "$ref": "#/components/responses/Forbidden",
@@ -916,7 +916,7 @@
       "get": {
         "operationId": "getUser",
         "summary": "Read another User",
-        "description": "Read another User. Audited (`user.read`). `user.read` is held by `platform_admin`, `privacy_officer`, and `org_admin` for members of the Org.\n\n**Permission:** `user.read`.",
+        "description": "Read another User. Audited (`user.read`). `user.read` is held by `platform_admin`, `privacy_officer`, and `org_admin` for members of the Org. An erased User is `410 user-erased` for a caller who holds `org_admin`, and `404` for anyone else.\n\n**Permission:** `user.read`.",
         "tags": [
           "Users"
         ],
@@ -983,7 +983,7 @@
       "post": {
         "operationId": "suspendUser",
         "summary": "Suspend a User",
-        "description": "Suspend the User, with a reason. Audited (`user.suspend`).\n\n**Permission:** `user.suspend`.",
+        "description": "Suspend the User, with a reason. Audited (`user.suspend`). Allowed only from `active`. The worker removes the User's forge access, keys, tokens and sessions (`repo.sync_access`). Other states, including `erasure_pending`, get `409 invalid-transition`. An erased User is `410 user-erased` for a caller who holds `org_admin`, and `404` for anyone else.\n\n**Permission:** `user.suspend`.",
         "tags": [
           "Users"
         ],
@@ -1069,7 +1069,8 @@
                           "granted_by": null,
                           "valid_from": "2026-12-09T10:58:00+05:30",
                           "valid_to": null,
-                          "created_at": "2026-12-09T10:58:00+05:30"
+                          "created_at": "2026-12-09T10:58:00+05:30",
+                          "updated_at": "2026-12-09T10:58:00+05:30"
                         },
                         {
                           "id": "39056ae6-c5c1-4557-a650-28969f9470cf",
@@ -1087,7 +1088,8 @@
                           },
                           "valid_from": "2026-12-09T11:00:00+05:30",
                           "valid_to": null,
-                          "created_at": "2026-12-09T15:15:00+05:30"
+                          "created_at": "2026-12-09T15:15:00+05:30",
+                          "updated_at": "2026-12-09T15:15:00+05:30"
                         }
                       ],
                       "notices": [
@@ -1166,7 +1168,7 @@
       "post": {
         "operationId": "unsuspendUser",
         "summary": "Unsuspend a User",
-        "description": "Lift a suspension, with a reason. Audited (`user.unsuspend`).\n\n**Permission:** `user.suspend`.",
+        "description": "Lift a suspension, with a reason. Audited (`user.unsuspend`). Allowed only from `suspended`. The worker restores the User's forge collaborator entries from their grants (`repo.sync_access`). Other states, including `erasure_pending`, get `409 invalid-transition`. An erased User is `410 user-erased` for a caller who holds `org_admin`, and `404` for anyone else.\n\n**Permission:** `user.suspend`.",
         "tags": [
           "Users"
         ],
@@ -1252,7 +1254,8 @@
                           "granted_by": null,
                           "valid_from": "2026-12-09T10:58:00+05:30",
                           "valid_to": null,
-                          "created_at": "2026-12-09T10:58:00+05:30"
+                          "created_at": "2026-12-09T10:58:00+05:30",
+                          "updated_at": "2026-12-09T10:58:00+05:30"
                         },
                         {
                           "id": "39056ae6-c5c1-4557-a650-28969f9470cf",
@@ -1270,7 +1273,8 @@
                           },
                           "valid_from": "2026-12-09T11:00:00+05:30",
                           "valid_to": null,
-                          "created_at": "2026-12-09T15:15:00+05:30"
+                          "created_at": "2026-12-09T15:15:00+05:30",
+                          "updated_at": "2026-12-09T15:15:00+05:30"
                         }
                       ],
                       "notices": [
@@ -1437,7 +1441,8 @@
                           "granted_by": null,
                           "valid_from": "2026-12-09T10:58:00+05:30",
                           "valid_to": null,
-                          "created_at": "2026-12-09T10:58:00+05:30"
+                          "created_at": "2026-12-09T10:58:00+05:30",
+                          "updated_at": "2026-12-09T10:58:00+05:30"
                         },
                         {
                           "id": "39056ae6-c5c1-4557-a650-28969f9470cf",
@@ -1455,7 +1460,8 @@
                           },
                           "valid_from": "2026-12-09T11:00:00+05:30",
                           "valid_to": null,
-                          "created_at": "2026-12-09T15:15:00+05:30"
+                          "created_at": "2026-12-09T15:15:00+05:30",
+                          "updated_at": "2026-12-09T15:15:00+05:30"
                         }
                       ],
                       "notices": [
@@ -1531,7 +1537,7 @@
       "post": {
         "operationId": "createRoleGrants",
         "summary": "Grant roles",
-        "description": "Create one grant per role in `roles`, all or nothing: if any role is not grantable by the caller, none is made (`403`). `scope.id` takes a UUID or the short form of a Course or Run, and is null for platform scope. `valid_from` null means now. Returns `201` with the grants in the order of `roles`, and no `Location`. A `learner` grant (Run scope only, else `422 validation`) also creates or reactivates the Enrolment with `source` `admin`, bypassing the window and `capacity` (flow 4); a minor gets `403 minor-enrolment-blocked` and an active Enrolment `409 already-enrolled`.\n\n**Permission:** `role.grant:<role>` at a containing scope.",
+        "description": "Create one grant per role in `roles`, all or nothing: if any role is not grantable by the caller, none is made (`403`). `scope.id` takes a UUID or the short form of a Course or Run, and is null for platform scope. `valid_from` null means now. Returns `201` with the grants in the order of `roles`, and no `Location`. A `learner` grant is made at Run scope only, else `422 validation`, and an active Enrolment gives `409 already-enrolled`. A `learner` grant also creates or reactivates the Enrolment with `source` `admin`, bypassing the window and `capacity`, audited as `role.grant` and `enrolment.create` or `enrolment.reactivate` (flow 4). This rests on section 7 point 21, not yet confirmed (assumed). A minor gets `403 minor-enrolment-blocked`; this rests on section 7 point 20, not yet confirmed (assumed).\n\n**Permission:** `role.grant:<role>` at a containing scope.",
         "tags": [
           "Role grants"
         ],
@@ -1601,7 +1607,8 @@
                         },
                         "valid_from": "2026-12-09T11:00:00+05:30",
                         "valid_to": null,
-                        "created_at": "2026-12-09T15:15:00+05:30"
+                        "created_at": "2026-12-09T15:15:00+05:30",
+                        "updated_at": "2026-12-09T15:15:00+05:30"
                       },
                       {
                         "id": "bf8100db-93ca-45da-a4c3-52292112af73",
@@ -1619,7 +1626,8 @@
                         },
                         "valid_from": "2026-12-09T11:00:00+05:30",
                         "valid_to": null,
-                        "created_at": "2026-12-09T15:15:00+05:30"
+                        "created_at": "2026-12-09T15:15:00+05:30",
+                        "updated_at": "2026-12-09T15:15:00+05:30"
                       }
                     ]
                   }
@@ -1736,7 +1744,8 @@
                           },
                           "valid_from": "2026-12-09T11:00:00+05:30",
                           "valid_to": null,
-                          "created_at": "2026-12-09T15:15:00+05:30"
+                          "created_at": "2026-12-09T15:15:00+05:30",
+                          "updated_at": "2026-12-09T15:15:00+05:30"
                         }
                       ],
                       "next_cursor": null
@@ -1748,7 +1757,7 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated",
-            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`."
+            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`, `reauthentication-required`. `reauthentication-required` only for a `query.unbounded` caller who asks for more than a normal page and whose `auth_time` is older than `unbounded_max_age`."
           },
           "403": {
             "$ref": "#/components/responses/Forbidden",
@@ -1792,7 +1801,7 @@
       "get": {
         "operationId": "getRoleGrant",
         "summary": "Read a grant",
-        "description": "One grant.\n\n**Permission:** `role.read` at a scope containing the grant's scope, or the grant's own User.",
+        "description": "One grant. A User can always read their own grants, also through `GET /users/me`. This call is new in section 7 point 22, not yet confirmed (assumed).\n\n**Permission:** `role.read` at a scope containing the grant's scope, or the grant's own User.",
         "tags": [
           "Role grants"
         ],
@@ -1920,7 +1929,8 @@
                           },
                           "valid_from": "2026-12-09T11:00:00+05:30",
                           "valid_to": null,
-                          "created_at": "2026-12-09T15:15:00+05:30"
+                          "created_at": "2026-12-09T15:15:00+05:30",
+                          "updated_at": "2026-12-09T15:15:00+05:30"
                         }
                       ],
                       "next_cursor": null
@@ -1936,7 +1946,7 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated",
-            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`."
+            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`, `reauthentication-required`. `reauthentication-required` only for a `query.unbounded` caller who asks for more than a normal page and whose `auth_time` is older than `unbounded_max_age`."
           },
           "403": {
             "$ref": "#/components/responses/Forbidden",
@@ -1984,7 +1994,7 @@
       "post": {
         "operationId": "endRoleGrant",
         "summary": "End a grant",
-        "description": "Set `valid_to`, with a reason. Grants are never deleted. Ending a `learner` grant sets the Enrolment to `removed` (flow 4, assumed). A grant already ended gets `409 invalid-transition`.\n\n**Permission:** `role.grant:<role>`.",
+        "description": "Set `valid_to`, with a reason. Audited (`role.revoke`). Grants are never deleted. Ending a `learner` grant sets the Enrolment to `removed` (flow 4, assumed). Ending an `author` or `repo_reader` grant changes the forge collaborators (`repo.sync_access`). A grant already ended gets `409 invalid-transition`.\n\n**Permission:** `role.grant:<role>`.",
         "tags": [
           "Role grants"
         ],
@@ -2043,7 +2053,8 @@
                       },
                       "valid_from": "2026-12-09T11:00:00+05:30",
                       "valid_to": "2027-02-01T10:00:00+05:30",
-                      "created_at": "2026-12-09T15:15:00+05:30"
+                      "created_at": "2026-12-09T15:15:00+05:30",
+                      "updated_at": "2026-12-09T15:15:00+05:30"
                     }
                   }
                 }
@@ -2179,7 +2190,7 @@
       "post": {
         "operationId": "createRole",
         "summary": "Create a role",
-        "description": "Create a role. Audited. A name that exists, or an unknown permission string, gets `422 validation`.\n\n**Permission:** `role.update` (platform) _(assumed)_.",
+        "description": "Create a role. Audited (`role.create`). A name that exists, or an unknown permission string, gets `422 validation`. This call is new in section 7 point 22, not yet confirmed (assumed).\n\n**Permission:** `role.update` (platform) _(assumed)_.",
         "tags": [
           "Roles"
         ],
@@ -2365,7 +2376,7 @@
       "put": {
         "operationId": "replaceRole",
         "summary": "Replace a role's permissions",
-        "description": "Replace the permission list. Audited with old and new. Unknown permission strings get `422 validation`.\n\n**Permission:** `role.update` (platform).",
+        "description": "Replace the permission list. Audited (`role.update`) with old and new. Unknown permission strings get `422 validation`.\n\n**Permission:** `role.update` (platform).",
         "tags": [
           "Roles"
         ],
@@ -2481,7 +2492,7 @@
       "get": {
         "operationId": "listOrgs",
         "summary": "List Orgs",
-        "description": "All Orgs, sorted by `name`. Cached at the edge.\n\n**Permission:** Public.",
+        "description": "All Orgs, sorted by `name`. Cached at the edge. Orgs are created by seeding for now (assumed). Rests on section 7 point 16, not yet confirmed (assumed).\n\n**Permission:** Public.",
         "tags": [
           "Orgs"
         ],
@@ -2529,7 +2540,7 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated",
-            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`."
+            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`, `reauthentication-required`. `reauthentication-required` only for a `query.unbounded` caller who asks for more than a normal page and whose `auth_time` is older than `unbounded_max_age`."
           },
           "403": {
             "$ref": "#/components/responses/Forbidden",
@@ -2856,7 +2867,7 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated",
-            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`."
+            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`, `reauthentication-required`. `reauthentication-required` only for a `query.unbounded` caller who asks for more than a normal page and whose `auth_time` is older than `unbounded_max_age`."
           },
           "403": {
             "$ref": "#/components/responses/Forbidden",
@@ -3026,7 +3037,7 @@
       "get": {
         "operationId": "listCourses",
         "summary": "List the catalogue",
-        "description": "Visible Courses that have a current Run (`scheduled`, `enrolling` or `running`), each with its current Runs, sorted by `title`. `org` and `q` are the bot subset of `POST /courses/search`. Cached at the edge.\n\n**Permission:** Public.",
+        "description": "Visible Courses that have a current Run (`scheduled`, `enrolling` or `running`), each with its current Runs, sorted by `title`. `org` and `q` are the bot subset of `POST /courses/search`. Cached at the edge. Rests on section 7 point 16, not yet confirmed (assumed).\n\n**Permission:** Public.",
         "tags": [
           "Catalogue"
         ],
@@ -3115,7 +3126,7 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated",
-            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`."
+            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`, `reauthentication-required`. `reauthentication-required` only for a `query.unbounded` caller who asks for more than a normal page and whose `auth_time` is older than `unbounded_max_age`."
           },
           "403": {
             "$ref": "#/components/responses/Forbidden",
@@ -3165,7 +3176,7 @@
       "post": {
         "operationId": "searchCourses",
         "summary": "Search the catalogue",
-        "description": "Filter by `org` (equality, `in`), `q` (title and summary), `run_status` (equality, `in`; default the three current statuses; `closed` and `archived` may be asked for; `draft`, `submitted` and `suspended` never match) and the Run date ranges. The Run filters match a Course when one of its Runs meets all of them (assumed). Sort by `title` (default), `created_at`, `starts_at`.\n\n**Permission:** Public.",
+        "description": "Filter by `org` (equality, `in`), `q` (title and summary), `run_status` (equality, `in`; default the three current statuses; `closed` and `archived` may be asked for; `draft`, `submitted` and `suspended` never match) and the Run date ranges. The Run filters match a Course when one of its Runs meets all of them (assumed). Sort by `title` (default), `created_at`, `starts_at`. Each result is a Course with its `current_runs`. Rests on section 7 point 16, not yet confirmed (assumed).\n\n**Permission:** Public.",
         "tags": [
           "Catalogue"
         ],
@@ -3281,7 +3292,7 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated",
-            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`."
+            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`, `reauthentication-required`. `reauthentication-required` only for a `query.unbounded` caller who asks for more than a normal page and whose `auth_time` is older than `unbounded_max_age`."
           },
           "403": {
             "$ref": "#/components/responses/Forbidden",
@@ -3563,7 +3574,7 @@
       "get": {
         "operationId": "listCourseRuns",
         "summary": "List a Course's Runs",
-        "description": "Current Runs of the Course. With `archive=true`, the `closed` and `archived` Runs (assumed meaning).\n\n**Permission:** Public, visible Runs only.",
+        "description": "Runs of the Course. Without `archive`, current Runs only. With `archive=true`, every visible Run, current and past (`scheduled`, `enrolling`, `running`, `closed`, `archived`), newest first. `draft`, `submitted` and `suspended` Runs never appear.\n\n**Permission:** Public, visible Runs only.",
         "tags": [
           "Runs"
         ],
@@ -3642,7 +3653,7 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated",
-            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`."
+            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`, `reauthentication-required`. `reauthentication-required` only for a `query.unbounded` caller who asks for more than a normal page and whose `auth_time` is older than `unbounded_max_age`."
           },
           "403": {
             "$ref": "#/components/responses/Forbidden",
@@ -3685,7 +3696,7 @@
       "post": {
         "operationId": "createRun",
         "summary": "Create a Run",
-        "description": "Create a `draft` Run and allocate its `code`. The creator gets `author` and `course_moderator` on it. Only `name` is required; absent fields are null and `access_mode` defaults to `closed` (assumed). `Location` is `/api/v1/runs/{short}`. A Job `repo.create` makes the forge repository, empty or copied from `fork_of`.\n\n**Permission:** `run.create`.",
+        "description": "Create a `draft` Run and allocate its `code`. The creator gets `author` and `course_moderator` on it. Only `name` is required; absent fields are null and `access_mode` defaults to `closed` (assumed). `Location` is `/api/v1/runs/{short}`. The `201` carries a `job` member: a Job `repo.create` makes the Run's forge repository, empty or copied from `fork_of`. Copying needs `repo.read` on the `fork_of` Run, else `403 forbidden` (assumed). The repository exists once the Job succeeds.\n\n**Permission:** `run.create`.",
         "tags": [
           "Runs"
         ],
@@ -3994,7 +4005,7 @@
       "patch": {
         "operationId": "updateRun",
         "summary": "Edit a Run",
-        "description": "JSON Merge Patch of `name`, the dates, `capacity`, `certificate_rules`, `meta`, `access_mode` and `access_audience`. `access_audience` must be null when `access_mode` is `closed` and set otherwise (`422`). Changing access starts a Job `run.rebuild_public` and the `200` carries `job`. `certificate_rules` is validated; every change is audited with old and new values.\n\n**Permission:** `run.write`.",
+        "description": "JSON Merge Patch of `name`, the dates, `capacity`, `certificate_rules`, `meta`, `access_mode` and `access_audience`. `access_audience` must be null when `access_mode` is `closed` and set otherwise (`422`). Changing access starts a Job `run.rebuild_public` that rebuilds or removes the public copy; narrowing access also purges the CDN. The `200` then carries `job`; this rests on section 7 point 17, not yet confirmed (assumed). `certificate_rules` is validated against its JSON schema; every change is audited with old and new values. Dates can change at any time.\n\n**Permission:** `run.write`.",
         "tags": [
           "Runs"
         ],
@@ -4025,7 +4036,7 @@
         },
         "responses": {
           "200": {
-            "description": "The Run, with `job` when access changed.",
+            "description": "The Run, with `job` when access changed (assumed).",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/XRequestId"
@@ -4041,7 +4052,7 @@
                 },
                 "examples": {
                   "example": {
-                    "summary": "The Run, with `job` when access changed.",
+                    "summary": "The Run, with `job` when access changed (assumed).",
                     "dataValue": {
                       "id": "2e7b9c4d-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
                       "code": "0b2",
@@ -4272,7 +4283,7 @@
       "post": {
         "operationId": "approveRun",
         "summary": "Approve a Run",
-        "description": "`draft` or `submitted` to `scheduled`, or the status the dates imply. Needs `current_rev` of 1 or more and `starts_at`, `enrol_opens_at` and `enrol_closes_at` set (a null `ends_at` means self-paced), else `409 invalid-transition` with `missing`. No body. A state action: audited, no `If-Match`; a wrong state gets `409 invalid-transition`.\n\n**Permission:** `run.approve`.",
+        "description": "`draft` or `submitted` to `scheduled`, or the status the dates imply. Needs `current_rev` of 1 or more and `starts_at`, `enrol_opens_at` and `enrol_closes_at` set (a null `ends_at` means self-paced, assumed), else `409 invalid-transition` with `missing`. The status the dates imply: `closed` if `ends_at` is set and passed, else `running` after `starts_at`, else `enrolling` after `enrol_opens_at`, else `scheduled`. So a late approval goes straight to `enrolling` or `running` (assumed). No body. A state action: audited, no `If-Match`; a wrong state gets `409 invalid-transition`.\n\n**Permission:** `run.approve`.",
         "tags": [
           "Runs"
         ],
@@ -4663,7 +4674,7 @@
       "post": {
         "operationId": "suspendRun",
         "summary": "Suspend a Run (takedown)",
-        "description": "Kill-switch (flow 5). `status` becomes `suspended` and `meta.suspended_from` keeps the previous one. A Job `run.purge` deletes the public copy and purges the CDN. With a reason. Audited, no `If-Match`; a wrong state gets `409 invalid-transition`. Returns `200` with the Run and its `job`.\n\n**Permission:** `run.takedown`.",
+        "description": "Kill-switch (flow 5). Allowed from any status but `draft` and `suspended`. `status` becomes `suspended` and `meta.suspended_from` keeps the previous one. From then on the Run is `404` to everyone without `run.write`, `run.approve` or `run.takedown`, and takes no new enrolments or progress. A Job `run.purge` deletes the public copy and purges the CDN; until it finishes, the CDN may still serve cached files. With a reason. Audited, no `If-Match`; a wrong state gets `409 invalid-transition`. Returns `200` with the Run and its `job`; the `job` member rests on section 7 point 17, not yet confirmed (assumed).\n\n**Permission:** `run.takedown`.",
         "tags": [
           "Runs"
         ],
@@ -4692,7 +4703,7 @@
         },
         "responses": {
           "200": {
-            "description": "The Run with its `job`.",
+            "description": "The Run with its `job` (assumed).",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/XRequestId"
@@ -4708,7 +4719,7 @@
                 },
                 "examples": {
                   "example": {
-                    "summary": "The Run with its `job`.",
+                    "summary": "The Run with its `job` (assumed).",
                     "dataValue": {
                       "id": "2e7b9c4d-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
                       "code": "0b2",
@@ -4814,7 +4825,7 @@
       "post": {
         "operationId": "restoreRun",
         "summary": "Restore a suspended Run",
-        "description": "Return to `meta.suspended_from`, or the status the dates imply (assumed). A Job `run.rebuild_public` rebuilds the public copy if the access settings call for it. With a reason. Audited, no `If-Match`; a wrong state gets `409 invalid-transition`. Returns `200` with the Run and its `job`.\n\n**Permission:** `run.restore`.",
+        "description": "Return to `meta.suspended_from`. If that was `scheduled`, `enrolling` or `running` and the dates now imply a later status, the Run goes to that one instead (assumed). `submitted` and `archived` return as they were. A Job `run.rebuild_public` rebuilds the public copy if the access settings call for it. `run.restore` is held by `org_admin`, and by `platform_admin` as proposed in section 7 point 22, not yet confirmed (assumed). With a reason. Audited, no `If-Match`; a wrong state gets `409 invalid-transition`. Returns `200` with the Run and its `job`; the `job` member rests on section 7 point 17, not yet confirmed (assumed).\n\n**Permission:** `run.restore`.",
         "tags": [
           "Runs"
         ],
@@ -4843,7 +4854,7 @@
         },
         "responses": {
           "200": {
-            "description": "The Run with its `job`.",
+            "description": "The Run with its `job` (assumed).",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/XRequestId"
@@ -4859,7 +4870,7 @@
                 },
                 "examples": {
                   "example": {
-                    "summary": "The Run with its `job`.",
+                    "summary": "The Run with its `job` (assumed).",
                     "dataValue": {
                       "id": "2e7b9c4d-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
                       "code": "0b2",
@@ -5664,7 +5675,7 @@
       "post": {
         "operationId": "appendRevision",
         "summary": "Append a revision",
-        "description": "Append a revision (flow 2, step 3). `bundle` and `forge` return `202` with a Job `revision.build`; the worker builds and appends it. A `bundle` upload must be `complete` (`409 upload-incomplete` if `open`, `409 upload-closed` if `aborted` or `expired`), unused and created for this Run (`409 upload-unusable` otherwise). `question_bank_id` must name a version of a bank of the Run's Course, or `422 validation`. `schedule` is synchronous and returns `201` with the new Revision; `Location` is `/api/v1/runs/{run}/revisions/{rev_no}`.\n\n**Permission:** `revision.append`.",
+        "description": "Append a revision (flow 2, step 3). `bundle` and `forge` return `202` with a Job `revision.build`; the worker builds and appends it. A `bundle` upload must be `complete` (`409 upload-incomplete` if `open`, `409 upload-closed` if `aborted` or `expired`), unused and created for this Run (`409 upload-unusable` otherwise, including a question-bank upload). The worker commits the upload to the Run's repository and builds from that commit, and fails the Job with `validation` if the whole-file `sha256` does not match. A `forge` commit must be a full SHA on a protected branch of the Run's own repository, else the Job fails with `validation`. If the revision would drop item ids used by attempts or progress, the Job fails with `item-ids-in-use` and nothing is appended. `question_bank_id` must name a version of a bank of the Run's Course, or `422 validation`. `schedule` is synchronous: it copies the current revision, replaces the entries given, and returns `201` with the new Revision; `Location` is `/api/v1/runs/{run}/revisions/{rev_no}`.\n\n**Permission:** `revision.append`.",
         "tags": [
           "Revisions"
         ],
@@ -5934,7 +5945,7 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated",
-            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`."
+            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`, `reauthentication-required`. `reauthentication-required` only for a `query.unbounded` caller who asks for more than a normal page and whose `auth_time` is older than `unbounded_max_age`."
           },
           "403": {
             "$ref": "#/components/responses/Forbidden",
@@ -6139,7 +6150,7 @@
       "get": {
         "operationId": "getJob",
         "summary": "Read a Job",
-        "description": "Job status. Passes for the Job's creator (exempt from the on-boarding gate), for `run.write` on the Job's Run (Run jobs), or for `qb.write` on the Job's Course (`qb.build`). System jobs with neither a Run nor a creator are `404` (assumed).\n\n**Permission:** The Job's creator, `run.write` on the Job's Run, or `qb.write` on the Job's Course.",
+        "description": "Job status. Passes for the Job's creator, for `run.write` on the Job's Run (Run jobs), or for `qb.write` on the Job's Course (`qb.build`). The `qb.write` rule rests on section 7 point 22, not yet confirmed (assumed). System jobs with neither a Run nor a creator are `404` (assumed), as are Jobs deleted after 30 days (assumed). The creator's own Jobs are exempt from the on-boarding gate, and an `erasure_pending` User may still poll their erasure Job (assumed).\n\n**Permission:** The Job's creator, `run.write` on the Job's Run, or `qb.write` on the Job's Course.",
         "tags": [
           "Jobs"
         ],
@@ -6170,7 +6181,7 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden",
-            "description": "Forbidden. Problem types: `user-suspended`."
+            "description": "Forbidden. Problem types: `user-suspended`, `onboarding-required`."
           },
           "404": {
             "$ref": "#/components/responses/NotFound",
@@ -6348,7 +6359,7 @@
       "post": {
         "operationId": "appendQuestionBankVersion",
         "summary": "Build a question bank version",
-        "description": "Start a Job `qb.build` that builds version n+1; a new `name` starts at version 1. The upload must be a `complete`, unused bank upload of this Course (`409 upload-unusable` otherwise; see the notes for `upload-incomplete` and `upload-closed`). The Job's result carries `question_bank_id` and `version_no`.\n\n**Permission:** `qb.write`.",
+        "description": "Start a Job `qb.build` that builds version n+1; a new `name` starts at version 1. The upload must be a `complete`, unused bank upload of this Course. Parts missing give `409 upload-incomplete`; an expired or aborted upload gives `409 upload-closed`; `409 upload-unusable` only for an upload that is already used, belongs to another Run or Course, or is the wrong kind. The Job's result carries `question_bank_id` and `version_no`.\n\n**Permission:** `qb.write`.",
         "tags": [
           "Question banks"
         ],
@@ -6511,6 +6522,7 @@
                           },
                           "name": "week-quizzes",
                           "version_no": 2,
+                          "note": "Add week 3 questions",
                           "sha256": "77ab4e6e0bf69c7c98cb58da4455b8b0363522b894387aaef6574dd7d55f17c1",
                           "question_ids": [
                             {
@@ -6536,7 +6548,7 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated",
-            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`."
+            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`, `reauthentication-required`. `reauthentication-required` only for a `query.unbounded` caller who asks for more than a normal page and whose `auth_time` is older than `unbounded_max_age`."
           },
           "403": {
             "$ref": "#/components/responses/Forbidden",
@@ -6626,6 +6638,7 @@
                             },
                             "name": "week-quizzes",
                             "version_no": 2,
+                            "note": "Add week 3 questions",
                             "sha256": "77ab4e6e0bf69c7c98cb58da4455b8b0363522b894387aaef6574dd7d55f17c1",
                             "created_by": {
                               "id": "6f1c2b7e-4a9d-4c51-8e3f-1b2a3c4d5e6f"
@@ -6643,7 +6656,7 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated",
-            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`."
+            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`, `reauthentication-required`. `reauthentication-required` only for a `query.unbounded` caller who asks for more than a normal page and whose `auth_time` is older than `unbounded_max_age`."
           },
           "403": {
             "$ref": "#/components/responses/Forbidden",
@@ -6760,7 +6773,7 @@
       "get": {
         "operationId": "listRunItems",
         "summary": "Read the outline",
-        "description": "The outline for the caller, with `read` per item (flow 3). Not paged.\n\n**Permission:** Visible Run, anonymous allowed.",
+        "description": "The outline for the caller, with `read` per item, decided by the flow 3 table (see `GET /runs/{run}/items/{item_id}`). Not paged. Items marked `hidden` are left out, except for authors and moderators.\n\n**Permission:** Visible Run, anonymous allowed.",
         "tags": [
           "Content"
         ],
@@ -6861,7 +6874,7 @@
       "get": {
         "operationId": "readItem",
         "summary": "Read an item",
-        "description": "Decided by the flow 3 table. A public item returns `200` with the Item read JSON (`read.via` `public`, `read.href` on the CDN), whatever `Accept` says. A gated item returns `302` to a start URL on the content host, or `200` with the Item read JSON when `Accept: application/json` is sent. Refusals say what would help: `401 sign-in-required`, `403 enrolment-required` (`401` if anonymous), `403 not-yet-available` with `available_from`. An item not in the current revision, or `hidden`, is `404`.\n\n**Permission:** Flow 3 table.",
+        "description": "Decided by the flow 3 table. A public item returns `200` with the Item read JSON (`read.via` `public`, `read.href` on the CDN), whatever `Accept` says. A gated item returns `302` to a start URL on the content host, or `200` with the Item read JSON when `Accept: application/json` is sent. Refusals say what would help: `401 sign-in-required`, `403 enrolment-required` (`401` if anonymous), `403 not-yet-available` with `available_from`. An item not in the current revision, or `hidden`, is `404`.\n\nThe flow 3 table, for one item of a visible Run. Rows are tried top to bottom; the first match decides. The permission tests rest on section 7 point 18, not yet confirmed (assumed).\n\n| # | Caller | Run access | Item | Result |\n|---|---|---|---|---|\n| 1 | Any | Any | Not in current `item_ids` | `404` |\n| 2 | Holds `run.write` or `run.approve` | Any | Any, including `hidden` | Gated. No schedule gate |\n| 3 | Any | Any | `hidden` | `404` |\n| 4 | Any, including anonymous | Any | `teaser` | Public |\n| 5 | Holds `content.read_enrolled` | Any | `starts_at` passed | Gated |\n| 6 | Holds `content.read_enrolled` | Any | `starts_at` not passed | `403 not-yet-available` |\n| 7 | Any, including anonymous | `open`, audience `all` | Any | Public |\n| 8 | Any, including anonymous | `preview`, audience `all` | `preview` | Public |\n| 9 | Holds `content.read` | `open`, audience `run_auditor` | `starts_at` passed | Gated |\n| 10 | Holds `preview.read` | `preview`, audience `run_auditor` | `preview`, `starts_at` passed | Gated |\n| 11 | Holds the permission of row 9 or 10 | `open` or `preview`, audience `run_auditor` | Matches row 9 or 10 but not started | `403 not-yet-available` |\n| 12 | Anonymous | `open` or `preview`, audience `run_auditor` | Would match row 9 or 10 when signed in | `401 sign-in-required` |\n| 13 | Any | Any | Anything else | `403 enrolment-required` (`401` if anonymous) |\n\n**Permission:** Flow 3 table.",
         "tags": [
           "Content"
         ],
@@ -6956,7 +6969,7 @@
       "get": {
         "operationId": "readItemFile",
         "summary": "Read one file of an item",
-        "description": "One file of a multi-file item, by the flow 3 table: `302` to its address on the content host, or a SignedUrl as JSON with `Accept: application/json`. A public item answers as a gated one; clients should prefer `public_base` (assumed). A `path` outside the item is `404`.\n\n**Permission:** Flow 3 table.",
+        "description": "One file of a multi-file item, by the flow 3 table: `302` to its address on the content host, or a SignedUrl as JSON with `Accept: application/json`. A public item answers as a gated one; clients should prefer `public_base` (assumed). A `path` outside the item is `404`. The permission tests of the flow 3 table rest on section 7 point 18, not yet confirmed (assumed).\n\n**Permission:** Flow 3 table.",
         "tags": [
           "Content"
         ],
@@ -7055,7 +7068,7 @@
       "post": {
         "operationId": "enrolInRun",
         "summary": "Enrol in a Run",
-        "description": "Self-enrol (flow 4). No body. Refuses a minor (`403 minor-enrolment-blocked`), outside `enrol_opens_at` to `enrol_closes_at` (`409 enrolment-closed`), at `capacity` (`409 run-full`), and with an active Enrolment (`409 already-enrolled`). Creates the Enrolment and a `learner` grant at Run scope, or reactivates a `withdrawn` or `removed` one. `201` for a new Enrolment (`Location` `/api/v1/enrolments/{id}`), `200` for a reactivation.\n\n**Permission:** Signed in, on-boarded.",
+        "description": "Self-enrol (flow 4), in one transaction. No body. The User must be active and on-boarded, and the Run visible (`404`). Refuses a minor with `403 minor-enrolment-blocked` (section 7 point 20, not yet confirmed, assumed). The window decides, not the status: the Run may be `scheduled`, `enrolling` or `running`, and outside `enrol_opens_at` to `enrol_closes_at` gets `409 enrolment-closed`. At `capacity` gets `409 run-full`, and an active Enrolment `409 already-enrolled`. Creates the Enrolment (`source` `self`, `joined_rev` the current revision) and a `learner` grant at Run scope, with `granted_by` the User (assumed). Returns `201` (`Location` `/api/v1/enrolments/{id}`). A `withdrawn` or `removed` Enrolment is reactivated instead: the same row keeps its progress, and gets `status` `enrolled`, `enrolled_at` now, `joined_rev` the current revision and `source` `self`, with `200`. Reactivation rests on section 7 point 21, not yet confirmed (assumed).\n\n**Permission:** Signed in, on-boarded.",
         "tags": [
           "Enrolments"
         ],
@@ -7066,7 +7079,7 @@
         ],
         "responses": {
           "200": {
-            "description": "A reactivated Enrolment.",
+            "description": "A reactivated Enrolment (assumed).",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/XRequestId"
@@ -7079,7 +7092,7 @@
                 },
                 "examples": {
                   "example": {
-                    "summary": "A reactivated Enrolment.",
+                    "summary": "A reactivated Enrolment (assumed).",
                     "dataValue": {
                       "id": "8b4d0f2a-6c8e-4a1b-9d3f-7e5c3a1b9d0f",
                       "user": {
@@ -7241,7 +7254,7 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated",
-            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`."
+            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`, `reauthentication-required`. `reauthentication-required` only for a `query.unbounded` caller who asks for more than a normal page and whose `auth_time` is older than `unbounded_max_age`."
           },
           "403": {
             "$ref": "#/components/responses/Forbidden",
@@ -7352,7 +7365,7 @@
       "post": {
         "operationId": "withdrawEnrolment",
         "summary": "Withdraw",
-        "description": "Withdraw (flow 4): `status` becomes `withdrawn` and the `learner` grant ends. Progress stays. An Enrolment that is not `enrolled` gets `409 invalid-transition` (assumed).\n\n**Permission:** Owner.",
+        "description": "Withdraw (flow 4), in one transaction: `status` becomes `withdrawn` and the `learner` grant gets `valid_to` now. Progress and attempts stay, and the User keeps reading what `run_auditor` allows. An Enrolment that is not `enrolled` gets `409 invalid-transition` (assumed).\n\n**Permission:** Owner.",
         "tags": [
           "Enrolments"
         ],
@@ -7457,7 +7470,7 @@
       "get": {
         "operationId": "listProgress",
         "summary": "List progress",
-        "description": "The Progress rows of the Enrolment. Paged, by the rule that every collection `GET` is paged (assumed).\n\n**Permission:** Owner.",
+        "description": "The Progress rows of the Enrolment, at most one per item. Paged like the rest. Moderators and authors see progress in aggregate only, through a later reporting endpoint.\n\n**Permission:** Owner.",
         "tags": [
           "Enrolments"
         ],
@@ -7505,7 +7518,7 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated",
-            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`."
+            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`, `reauthentication-required`. `reauthentication-required` only for a `query.unbounded` caller who asks for more than a normal page and whose `auth_time` is older than `unbounded_max_age`."
           },
           "403": {
             "$ref": "#/components/responses/Forbidden",
@@ -7552,7 +7565,7 @@
       "put": {
         "operationId": "recordProgress",
         "summary": "Record progress on an item",
-        "description": "Create or update the Progress row; `200` either way (assumed). The item must be in the current `item_ids`, not `hidden` (`404`), and readable by row 5 of the flow 3 table. `state` moves only forward; a backward move is ignored and the current row returned, so the call takes no `If-Match` (assumed).\n\n**Permission:** Owner, with `content.read_enrolled` on the Run.",
+        "description": "Create or update the Progress row; `200` either way (assumed). The item must be in the current `item_ids`, not `hidden` (`404`), and readable by row 5 of the flow 3 table. The insert takes a shared lock on the Run row, so it cannot race a revision append. `state` moves only forward; a backward move is ignored and the current row returned, so the call takes no `If-Match` (assumed). `content.read_enrolled` rests on section 7 point 18, not yet confirmed (assumed).\n\n**Permission:** Owner, with `content.read_enrolled` on the Run.",
         "tags": [
           "Enrolments"
         ],
@@ -7650,7 +7663,7 @@
       "get": {
         "operationId": "getCertificate",
         "summary": "Read the certificate",
-        "description": "The Certificate. `download` is a short-lived SignedUrl to the PDF. `404` while there is no certificate.\n\n**Permission:** Owner, with `certificate.read_own` on the Run.",
+        "description": "The Certificate. `download` is a short-lived SignedUrl to the PDF. `404` while there is no certificate. A worker issues it (Job `certificate.issue`) when `certificate_rules` are met (assumed). `certificate.read_own` rests on section 7 point 18, not yet confirmed (assumed).\n\n**Permission:** Owner, with `certificate.read_own` on the Run.",
         "tags": [
           "Enrolments"
         ],
@@ -8071,7 +8084,7 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated",
-            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`."
+            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`, `reauthentication-required`. `reauthentication-required` only for a `query.unbounded` caller who asks for more than a normal page and whose `auth_time` is older than `unbounded_max_age`."
           },
           "403": {
             "$ref": "#/components/responses/Forbidden",
@@ -8116,7 +8129,7 @@
       "get": {
         "operationId": "listAuditEvents",
         "summary": "List audit events (bot subset)",
-        "description": "The `GET` subset of the search. `from` and `to` bound `occurred_at` (`gte`, `lt`). The same scope rule applies.\n\n**Permission:** `audit.read`.",
+        "description": "The `GET` subset of the search. `from` and `to` bound `occurred_at` (`gte`, `lt`). The same scope rule applies. Audited (`audit.search`).\n\n**Permission:** `audit.read`.",
         "tags": [
           "Audit"
         ],
@@ -8196,7 +8209,7 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated",
-            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`."
+            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`, `reauthentication-required`. `reauthentication-required` only for a `query.unbounded` caller who asks for more than a normal page and whose `auth_time` is older than `unbounded_max_age`."
           },
           "403": {
             "$ref": "#/components/responses/Forbidden",
@@ -8323,7 +8336,7 @@
       "RoleName": {
         "type": "string",
         "pattern": "^[a-z][a-z0-9_]*$",
-        "description": "A role name (pattern assumed). Roles in the data model: `run_auditor`, `learner`, `author`, `course_moderator`, `forum_moderator`, `org_admin`, `platform_admin`, `log_auditor`, `privacy_officer`.",
+        "description": "A role name (pattern assumed). Roles in the data model: `run_auditor`, `learner`, `author`, `course_moderator`, `forum_moderator`, `org_admin`, `platform_admin`, `log_auditor`, `privacy_officer`, `repo_reader`, `unbounded_reader`.",
         "examples": [
           "course_moderator"
         ]
@@ -8418,7 +8431,7 @@
       "Cursor": {
         "type": "string",
         "minLength": 1,
-        "description": "An opaque page cursor. It expires after 24 hours (assumed) and is bound to its filter and sort: using it with others gets `422 validation`.",
+        "description": "An opaque, signed page cursor. It expires after 24 hours (assumed) and is bound to its filter and sort: using it with others gets `422 validation`. For lists that are not public it is also bound to the caller; another caller's cursor gets `422 validation`.",
         "examples": [
           "eyJrIjoiLi4uIn0"
         ]
@@ -8437,7 +8450,7 @@
         "minimum": 1,
         "maximum": 100,
         "default": 20,
-        "description": "Page size. Default 20, maximum 100 (assumed)."
+        "description": "Page size. Default 20 (assumed). The maximum is the `page_size_max` setting (default 100, assumed), which can never exceed the fixed ceiling of 100. Above the maximum gets `422 validation`, and the problem carries the current maximum. Holders of `query.unbounded` may ask for more, or `limit=all`; this schema does not express that."
       },
       "Meta": {
         "type": "object",
@@ -8492,7 +8505,7 @@
       "SettingKey": {
         "type": "string",
         "pattern": "^[a-z][a-z0-9_]*$",
-        "description": "A platform setting key. Known keys: `item_id_format`, `email_pattern`, `onboarding_window`, `upload_max_bytes`, `upload_part_size`, `upload_expiry`, `consent_notices`, `repo_ssh_url_base`.",
+        "description": "A platform setting key. Known keys: `item_id_format`, `email_pattern`, `onboarding_window`, `upload_max_bytes`, `upload_part_size`, `upload_expiry`, `page_size_max`, `reserved_slugs`, `anonymous_result_cap`, `signed_in_result_cap`, `unbounded_max_age`, `repo_ssh_url_base`, `consent_notices`.",
         "examples": [
           "upload_part_size"
         ]
@@ -8622,7 +8635,7 @@
           "user.erasure",
           "system.identity_lock"
         ],
-        "description": "Kind of Job (api.md section 3)."
+        "description": "Kind of Job (api.md section 3).\n\n| Kind | Started by | `result` on success |\n|---|---|---|\n| `revision.build` | `POST /runs/{run}/revisions` (`bundle`, `forge`) | `{\"rev_no\": 4}` |\n| `repo.create` | `POST /courses/{course}/runs` (the `201` carries `job`) | None (assumed) |\n| `repo.sync_access` | Grant, Run status or User status changes (the forge revocation cascade). Name assumed | None (assumed) |\n| `qb.build` | `POST /courses/{course}/question-banks/{name}/versions` | `{\"question_bank_id\": \"...\", \"version_no\": 2}` |\n| `run.purge` | `POST /runs/{run}/suspend` | `{\"purged\": true}` |\n| `run.rebuild_public` | `POST /runs/{run}/restore`, any change of access, a new revision of a public Run | `{\"rev_no\": 4}` |\n| `run.status_move` | System, at the Run's dates | `{\"from\": \"scheduled\", \"to\": \"enrolling\"}` |\n| `certificate.issue` | System, when `certificate_rules` are met | `{\"serial\": \"...\"}` |\n| `user.erasure` | `POST /users/me/erasure` | `{\"erased\": true}` |\n| `system.identity_lock` | System, at `onboarding_ends_at` | `{\"user\": {\"id\": \"...\"}}` |"
       },
       "JobStatus": {
         "type": "string",
@@ -8660,7 +8673,7 @@
           "hei",
           "admin"
         ],
-        "description": "How the Enrolment was made (values assumed). `admin` when a `learner` grant is made through the API by someone else."
+        "description": "How the Enrolment was made (values assumed). `admin` when a `learner` grant is made through the API by someone else. That path rests on section 7 point 21, not yet confirmed (assumed)."
       },
       "ProgressState": {
         "type": "string",
@@ -8693,6 +8706,7 @@
           "user.read",
           "user.erasure_request",
           "user.erase",
+          "query.unbounded",
           "consent.grant",
           "consent.withdraw",
           "role.grant",
@@ -8764,7 +8778,7 @@
           "https://commons.example/problems/rate-limited",
           "https://commons.example/problems/internal"
         ],
-        "description": "The stable problem `type`: the fixed base `https://commons.example/problems/` (a placeholder, fixed before release) plus a suffix. Clients branch on it, never on `title` or `detail`. New types may be added inside a version; clients treat an unknown type as other.\n\n| Suffix | Status | When |\n|---|---|---|\n| `malformed-request` | 400 | The body is not valid JSON, or a header is malformed. |\n| `validation` | 422 | The body or query fails validation. `errors` lists `{pointer, message}`. |\n| `unauthenticated` | 401 | No token, or the token is invalid or expired. |\n| `forbidden` | 403 | Signed in, the resource is visible, but the permission is missing. |\n| `not-found` | 404 | The resource does not exist, or the caller may not see it. |\n| `unsupported-media-type` | 415 | The request `Content-Type` is not one the endpoint takes. |\n| `onboarding-required` | 403 | On-boarding is not finished, and the call needs it. |\n| `email-not-allowed` | 403 | The OIDC email does not match `email_pattern`, or is not verified. |\n| `user-suspended` | 403 | The caller's User is suspended. |\n| `user-erased` | 410 | The User was erased. Returned to the erased User's own calls and to any `org_admin` who addresses them. Others get `404`. |\n| `identity-locked` | 409 | An identity field was changed after the lock. |\n| `invalid-transition` | 409 | The resource is not in a state that allows this action. For Runs, `approve` with unmet preconditions also gives `missing`. |\n| `item-ids-in-use` | 409 | A revision would drop item ids already used. Lists `item_ids`. Arrives as the `problem` of a failed `revision.build` Job. |\n| `enrolment-closed` | 409 | Outside the enrolment window. |\n| `run-full` | 409 | The Run has reached `capacity`. |\n| `already-enrolled` | 409 | An active Enrolment exists. |\n| `minor-enrolment-blocked` | 403 | The User is a minor (`is_minor`). Minors cannot enrol until the guardian model exists. |\n| `enrolment-required` | 403 | The item needs `content.read_enrolled` (an enrolment). |\n| `sign-in-required` | 401 | The item is readable once signed in. |\n| `not-yet-available` | 403 | The item's `starts_at` has not passed. Carries `available_from`. |\n| `upload-too-large` | 413 | The declared `size_bytes` exceeds `upload_max_bytes`, or a part body exceeds `part_size`. |\n| `digest-mismatch` | 422 | A part's bytes do not match its `Content-Digest`. |\n| `upload-closed` | 409 | The upload is `expired` or `aborted`. |\n| `upload-incomplete` | 409 | `complete` was called with parts missing (lists `missing_parts`), or a revision names an upload that is still `open`. |\n| `upload-unusable` | 409 | The upload is already used by a Job, belongs to another Run or Course, or is a bank upload named in a revision (or the reverse). |\n| `precondition-required` | 428 | `If-Match` is missing on a call that needs it. |\n| `precondition-failed` | 412 | `If-Match` does not match the current `ETag`. |\n| `idempotency-key-reuse` | 422 | The same `Idempotency-Key` came with a different body. |\n| `idempotency-in-progress` | 409 | A request with the same `Idempotency-Key` is still being processed. |\n| `reauthentication-required` | 401 | The token's `auth_time` is older than the call allows. Carries `WWW-Authenticate: Bearer error=\"insufficient_user_authentication\", max_age=300` (RFC 9470). |\n| `rate-limited` | 429 | Carries `Retry-After`. |\n| `internal` | 500 | Unexpected. Only the `request_id` is useful. |"
+        "description": "The stable problem `type`: the fixed base `https://commons.example/problems/` (a placeholder, fixed before release) plus a suffix. Clients branch on it, never on `title` or `detail`. New types may be added inside a version; clients treat an unknown type as other.\n\n| Suffix | Status | When |\n|---|---|---|\n| `malformed-request` | 400 | The body is not valid JSON, or a header is malformed. |\n| `validation` | 422 | The body or query fails validation. `errors` lists `{pointer, message}`. |\n| `unauthenticated` | 401 | No token, or the token is invalid or expired. |\n| `forbidden` | 403 | Signed in, the resource is visible, but the permission is missing. |\n| `not-found` | 404 | The resource does not exist, or the caller may not see it. |\n| `unsupported-media-type` | 415 | The request `Content-Type` is not one the endpoint takes. |\n| `onboarding-required` | 403 | On-boarding is not finished, and the call needs it. |\n| `email-not-allowed` | 403 | The OIDC email does not match `email_pattern`, or is not verified. |\n| `user-suspended` | 403 | The caller's User is suspended. An `erasure_pending` User gets it too, except on `GET /users/me` and when polling their erasure Job (assumed). |\n| `user-erased` | 410 | The User was erased. Returned to the erased User's own calls and to any `org_admin` who addresses them. Others get `404`. |\n| `identity-locked` | 409 | An identity field was changed after the lock. |\n| `invalid-transition` | 409 | The resource is not in a state that allows this action. For Runs, `approve` with unmet preconditions also gives `missing`. |\n| `item-ids-in-use` | 409 | A revision would drop item ids already used. Lists `item_ids`. Arrives as the `problem` of a failed `revision.build` Job. |\n| `enrolment-closed` | 409 | Outside the enrolment window. |\n| `run-full` | 409 | The Run has reached `capacity`. |\n| `already-enrolled` | 409 | An active Enrolment exists. |\n| `minor-enrolment-blocked` | 403 | The User is a minor (`is_minor`). Minors cannot enrol until the guardian model exists. |\n| `enrolment-required` | 403 | The item needs `content.read_enrolled` (an enrolment). The permission rests on section 7 point 18, not yet confirmed (assumed). |\n| `sign-in-required` | 401 | The item is readable once signed in. |\n| `not-yet-available` | 403 | The item's `starts_at` has not passed. Carries `available_from`. |\n| `upload-too-large` | 413 | The declared `size_bytes` exceeds `upload_max_bytes`, or a part body exceeds `part_size`. |\n| `digest-mismatch` | 422 | A part's bytes do not match its `Content-Digest`. |\n| `upload-closed` | 409 | The upload is `expired` or `aborted`. |\n| `upload-incomplete` | 409 | `complete` was called with parts missing (lists `missing_parts`), or a revision names an upload that is still `open`. |\n| `upload-unusable` | 409 | The upload is already used by a Job, belongs to another Run or Course, or is a bank upload named in a revision (or the reverse). |\n| `precondition-required` | 428 | `If-Match` is missing on a call that needs it. |\n| `precondition-failed` | 412 | `If-Match` does not match the current `ETag`. |\n| `idempotency-key-reuse` | 422 | The same `Idempotency-Key` came with a different body. |\n| `idempotency-in-progress` | 409 | A request with the same `Idempotency-Key` is still being processed. |\n| `reauthentication-required` | 401 | The token's `auth_time` is older than the call allows. Carries `WWW-Authenticate: Bearer error=\"insufficient_user_authentication\", max_age=300` (RFC 9470). For an unbounded query, `max_age` is the `unbounded_max_age` setting. |\n| `rate-limited` | 429 | Carries `Retry-After`. |\n| `internal` | 500 | Unexpected. Only the `request_id` is useful. |"
       },
       "UserRef": {
         "type": "object",
@@ -9320,7 +9334,7 @@
               "string",
               "null"
             ],
-            "description": "The name from the OIDC token, taken at on-boarding. Null until then (assumed). Locked after the window."
+            "description": "The name from the OIDC token, taken at on-boarding. Null until then. Locked after the window."
           },
           "date_of_birth": {
             "allOf": [
@@ -9328,14 +9342,14 @@
                 "$ref": "#/components/schemas/DateOrNull"
               }
             ],
-            "description": "Null until on-boarding (assumed). Locked after the window."
+            "description": "Null until on-boarding finishes. Locked after the window."
           },
           "is_minor": {
             "type": [
               "boolean",
               "null"
             ],
-            "description": "Derived from `date_of_birth`. Null until on-boarding (assumed)."
+            "description": "Derived from `date_of_birth`. Null until on-boarding finishes."
           },
           "email": {
             "type": "string",
@@ -9350,7 +9364,12 @@
             "description": "Optional APAAR/ABC id. Format to confirm."
           },
           "status": {
-            "$ref": "#/components/schemas/UserStatus"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UserStatus"
+              }
+            ],
+            "description": "A `suspended` or `erasure_pending` User gets `403 user-suspended` (assumed); an `erased` User gets `410 user-erased`."
           },
           "onboarding": {
             "$ref": "#/components/schemas/Onboarding"
@@ -9360,7 +9379,7 @@
             "items": {
               "$ref": "#/components/schemas/RoleGrant"
             },
-            "description": "The User's active grants."
+            "description": "The User's active grants. A User can always read their own grants here."
           },
           "notices": {
             "type": "array",
@@ -9532,7 +9551,7 @@
       },
       "RoleGrant": {
         "type": "object",
-        "description": "A grant of one role to one User at one scope. Never deleted; ended by setting `valid_to`. Append-only, so no `ETag`.",
+        "description": "A grant of one role to one User at one scope. Never deleted; ended by setting `valid_to` through `POST /role-grants/{id}/end`. No `ETag`.",
         "required": [
           "id",
           "user",
@@ -9541,7 +9560,8 @@
           "granted_by",
           "valid_from",
           "valid_to",
-          "created_at"
+          "created_at",
+          "updated_at"
         ],
         "properties": {
           "id": {
@@ -9580,6 +9600,14 @@
           },
           "created_at": {
             "$ref": "#/components/schemas/Timestamp"
+          },
+          "updated_at": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              }
+            ],
+            "description": "Assumed, by the rule that mutable objects carry it: `valid_to` changes when the grant ends."
           }
         }
       },
@@ -9669,7 +9697,7 @@
             "$ref": "#/components/schemas/SettingKey"
           },
           "value": {
-            "description": "Any JSON value, validated per key. The known keys are typed below (shapes assumed)."
+            "description": "Any JSON value, validated per key. The known keys are typed below (shapes assumed). Defaults: `onboarding_window` `P7D`; `upload_max_bytes` 2 GiB, `upload_part_size` 8 MiB (at least 5 MiB), `upload_expiry` `P1D` (assumed); `page_size_max` 100, can only lower the fixed ceiling of 100 (assumed); `anonymous_result_cap` 500, `signed_in_result_cap` 5000 (assumed); `unbounded_max_age` 3600 seconds (assumed). `reserved_slugs` can only add to the fixed minimum list. `email_pattern` is one platform-wide pattern; several Orgs are joined with `|`."
           },
           "updated_by": {
             "$ref": "#/components/schemas/UserRef"
@@ -9798,6 +9826,114 @@
               "properties": {
                 "value": {
                   "$ref": "#/components/schemas/Duration"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "key": {
+                  "const": "page_size_max"
+                }
+              },
+              "required": [
+                "key"
+              ]
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 1,
+                  "maximum": 100
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "key": {
+                  "const": "reserved_slugs"
+                }
+              },
+              "required": [
+                "key"
+              ]
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "uniqueItems": true,
+                  "items": {
+                    "$ref": "#/components/schemas/Slug"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "key": {
+                  "const": "anonymous_result_cap"
+                }
+              },
+              "required": [
+                "key"
+              ]
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "key": {
+                  "const": "signed_in_result_cap"
+                }
+              },
+              "required": [
+                "key"
+              ]
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "key": {
+                  "const": "unbounded_max_age"
+                }
+              },
+              "required": [
+                "key"
+              ]
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
                 }
               }
             }
@@ -9957,7 +10093,13 @@
               "null"
             ],
             "format": "uri",
-            "description": "Base URL of the public copy on the CDN. Null when the public copy holds nothing (assumed: always present)."
+            "description": "Base URL of the public copy on the CDN. The public copy holds all items but `hidden` for `open` with audience `all`, `teaser` and `preview` items for `preview` with audience `all`, and `teaser` items otherwise. Null when the public copy holds nothing (assumed: always present)."
+          },
+          "repo_ssh_url": {
+            "type": "string",
+            "format": "uri",
+            "readOnly": true,
+            "description": "The Run's forge repository for `git` over SSH. Read-only and shown only to callers with `run.write` (assumed). Not stored: the setting `repo_ssh_url_base`, then `/<org_id>-<ccc>/<rrr>.git`. The repository exists once the `repo.create` Job succeeds."
           },
           "created_at": {
             "$ref": "#/components/schemas/Timestamp"
@@ -10032,26 +10174,20 @@
               "approved_at": {
                 "$ref": "#/components/schemas/TimestampOrNull"
               },
-              "repo_ssh_url": {
-                "type": "string",
-                "format": "uri",
-                "readOnly": true,
-                "description": "Only for callers with `run.write`. The setting `repo_ssh_url_base`, then `/<org_id>-<ccc>/<rrr>.git`."
-              },
               "job": {
                 "allOf": [
                   {
                     "$ref": "#/components/schemas/JobRef"
                   }
                 ],
-                "description": "Only on the `201` of Run creation and the `200` of `suspend`, `restore`, and a `PATCH` that changes access."
+                "description": "Only on the `201` of Run creation (the `repo.create` Job), and on the `200` of `suspend`, `restore` and a `PATCH` that changes access. The `200` cases rest on section 7 point 17, not yet confirmed (assumed)."
               }
             }
           }
         ]
       },
       "RunWithJob": {
-        "description": "A Run with the Job the action started.",
+        "description": "A Run with the Job the call started: `repo.create` on Run creation; `run.purge` or `run.rebuild_public` on `suspend` and `restore` (assumed, section 7 point 17).",
         "allOf": [
           {
             "$ref": "#/components/schemas/Run"
@@ -10245,7 +10381,7 @@
               "null"
             ],
             "format": "uri",
-            "description": "Forge repository, or null for a plain upload."
+            "description": "The Run's forge repository the revision was built from. Set for `bundle` revisions too, because an upload is committed to the repository first. Null only when no source is recorded (assumed)."
           },
           "source_commit": {
             "type": [
@@ -10253,7 +10389,7 @@
               "null"
             ],
             "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$",
-            "description": "Full commit SHA (format assumed), or null for a plain upload."
+            "description": "The full commit SHA the revision was built from (format assumed). For a `bundle`, the commit the worker made. Null only when no source is recorded (assumed)."
           },
           "manifest": {
             "type": "object",
@@ -10290,7 +10426,7 @@
       },
       "RevisionCreateBundle": {
         "type": "object",
-        "description": "A revision from an uploaded ZIP. Built by a worker: `202` with a Job.",
+        "description": "A revision from an uploaded ZIP. Built by a worker: `202` with a Job. The worker commits the upload to the Run's repository on top of the latest head and builds from that commit. It checks the whole-file `sha256`, and fails the Job with `validation` on a mismatch.",
         "required": [
           "kind",
           "upload_id",
@@ -10337,7 +10473,7 @@
           "source_commit": {
             "type": "string",
             "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$",
-            "description": "Full commit SHA (assumed)."
+            "description": "A full commit SHA (length assumed) on a protected branch of the Run's own repository. Otherwise the Job fails with `validation`."
           },
           "note": {
             "type": "string",
@@ -10517,6 +10653,7 @@
           "course",
           "name",
           "version_no",
+          "note",
           "sha256",
           "created_by",
           "created_at"
@@ -10528,7 +10665,7 @@
                 "$ref": "#/components/schemas/Uuid"
               }
             ],
-            "description": "The `question_bank_id` a revision names."
+            "description": "The `question_bank_id` a revision names. Got from the `qb.build` Job result or the version list."
           },
           "course": {
             "$ref": "#/components/schemas/CourseRef"
@@ -10540,6 +10677,13 @@
             "type": "integer",
             "format": "int32",
             "minimum": 1
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The note given when the version was created, or null."
           },
           "sha256": {
             "$ref": "#/components/schemas/Sha256Hex"
@@ -10742,7 +10886,7 @@
       },
       "Job": {
         "type": "object",
-        "description": "Status of asynchronous work. Poll it at its `Location`.",
+        "description": "Status of asynchronous work. Poll it at its `Location`; webhooks are future. Job rows are deleted after 30 days (assumed).",
         "required": [
           "id",
           "kind",
@@ -10827,7 +10971,7 @@
                 "type": "null"
               }
             ],
-            "description": "Set on success."
+            "description": "Set on success, by `kind` (see JobKind). Null for `repo.create` and `repo.sync_access`, which have no result (assumed)."
           },
           "problem": {
             "anyOf": [
@@ -11050,6 +11194,7 @@
           "enrolled_at",
           "joined_rev",
           "source",
+          "progress_summary",
           "created_at",
           "updated_at"
         ],
@@ -11200,7 +11345,7 @@
       },
       "AuditObject": {
         "type": "object",
-        "description": "The object of an audit event.",
+        "description": "The object of an audit event: the thing the action changes or reads. For example, `revision.append` has the Run, with `rev_no` in `detail`, and `qb.append` has the question bank. For settings and roles, which the API addresses by key or name, `id` is the row's UUID and `detail` holds the key or name.",
         "required": [
           "type",
           "id"
@@ -11274,7 +11419,7 @@
                 "type": "null"
               }
             ],
-            "description": "The object of the action. Null for audit.search and query.unbounded."
+            "description": "The object of the action. Null for `audit.search` and `query.unbounded`, whose `detail` holds the endpoint and the filter."
           },
           "org": {
             "anyOf": [
@@ -11285,7 +11430,7 @@
                 "type": "null"
               }
             ],
-            "description": "Set at write time from the target. Null for platform-level events."
+            "description": "Set at write time from the target, never updated. Null for platform-level events. For `audit.search` and `query.unbounded`, set when the search is limited to one Org."
           },
           "run": {
             "anyOf": [
@@ -11296,7 +11441,7 @@
                 "type": "null"
               }
             ],
-            "description": "Set at write time from the target. Null when there is no Run."
+            "description": "Set at write time from the target, never updated. Null when there is no Run. For `audit.search` and `query.unbounded`, set when the search is limited to one Run."
           },
           "client_ip": {
             "type": [
@@ -11574,7 +11719,7 @@
             ],
             "maxLength": 40,
             "pattern": "^[a-z]",
-            "description": "Starts with a letter, 3 to 40 characters. A slug in the fixed reserved list or the `reserved_slugs` setting gets `422 validation`."
+            "description": "Pattern `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`, 3 to 40 characters (length assumed). A slug that breaks the rule, or is reserved, gets `422 validation`. Reserved: the fixed minimum list (`search`, `new`, `me`, `admin`, `api`, `runs`, `items`, `settings`, `courses`, `orgs`) plus the `reserved_slugs` setting."
           },
           "title": {
             "type": "string",
@@ -11673,11 +11818,15 @@
                 "minLength": 1
               },
               "fork_of": {
-                "type": [
-                  "string",
-                  "null"
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RunKey"
+                  },
+                  {
+                    "type": "null"
+                  }
                 ],
-                "description": "Run id or `ccc-rrr` whose repository is copied into the new one. Needs `repo.read` on it. Null for an empty repository."
+                "description": "A Run id or `ccc-rrr` whose repository is copied into the new one. The caller needs `repo.read` on it, else `403 forbidden` (assumed). Null for an empty repository."
               }
             }
           }
@@ -11741,8 +11890,7 @@
         "type": "object",
         "description": "Body of `POST /courses/{course}/question-banks/{name}/versions`.",
         "required": [
-          "upload_id",
-          "note"
+          "upload_id"
         ],
         "properties": {
           "upload_id": {
@@ -11754,8 +11902,11 @@
             "description": "A `complete`, unused bank upload of this Course."
           },
           "note": {
-            "type": "string",
-            "minLength": 1
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Kept on the version. Null or absent gives a null `note` (assumed)."
           }
         }
       },
@@ -11956,12 +12107,9 @@
             "$ref": "#/components/schemas/ScopeType"
           },
           "scope_id": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/Uuid"
-              }
-            ],
-            "description": "UUID only (assumed)."
+            "type": "string",
+            "minLength": 1,
+            "description": "A UUID, or the short form of a Course or Run, as in the `GET` subset (assumed)."
           },
           "active": {
             "type": "boolean",
@@ -12500,7 +12648,7 @@
         }
       },
       "ReauthenticationRequired": {
-        "description": "The token is refused, or its `auth_time` is older than 300 seconds (assumed). `WWW-Authenticate` carries `error=\"insufficient_user_authentication\", max_age=300`; send the user back to the issuer with `max_age=300` and retry.",
+        "description": "The token is refused, or its `auth_time` is older than the call allows: 300 seconds here (assumed). `WWW-Authenticate` carries `error=\"insufficient_user_authentication\", max_age=300`; send the user back to the issuer with `max_age=300` and retry.",
         "headers": {
           "X-Request-Id": {
             "$ref": "#/components/headers/XRequestId"
@@ -12866,7 +13014,7 @@
         }
       },
       "UnprocessableContent": {
-        "description": "The body or the query fails validation. `errors` lists `{pointer, message}`.",
+        "description": "The body, the query or a header fails validation. `errors` lists `{pointer, message}`.",
         "headers": {
           "X-Request-Id": {
             "$ref": "#/components/headers/XRequestId"
@@ -13071,7 +13219,7 @@
       "Limit": {
         "name": "limit",
         "in": "query",
-        "description": "Page size, 1 to `page_size_max` (at most 100). Default 20 (assumed). Callers with `query.unbounded` may send a larger value or `all`; see the API description.",
+        "description": "Page size, 1 to `page_size_max` (at most 100). Default 20 (assumed). Above the maximum gets `422 validation`, and the problem carries the current maximum. Holders of `query.unbounded` may send a larger value or `all`, which this schema does not express; see the API description.",
         "schema": {
           "$ref": "#/components/schemas/Limit"
         },
@@ -13256,7 +13404,7 @@
       "Archive": {
         "name": "archive",
         "in": "query",
-        "description": "With `true`, list `closed` and `archived` Runs (the Course archive). Without it, current Runs only (assumed meaning).",
+        "description": "With `true`, the Course archive: every visible Run, current and past (`scheduled`, `enrolling`, `running`, `closed`, `archived`), newest first. Without it, current Runs only. `draft`, `submitted` and `suspended` Runs never appear.",
         "schema": {
           "type": "boolean",
           "default": false
@@ -13416,7 +13564,8 @@
           },
           "valid_from": "2026-12-09T11:00:00+05:30",
           "valid_to": null,
-          "created_at": "2026-12-09T15:15:00+05:30"
+          "created_at": "2026-12-09T15:15:00+05:30",
+          "updated_at": "2026-12-09T15:15:00+05:30"
         }
       },
       "User": {
@@ -13464,7 +13613,8 @@
               "granted_by": null,
               "valid_from": "2026-12-09T10:58:00+05:30",
               "valid_to": null,
-              "created_at": "2026-12-09T10:58:00+05:30"
+              "created_at": "2026-12-09T10:58:00+05:30",
+              "updated_at": "2026-12-09T10:58:00+05:30"
             },
             {
               "id": "39056ae6-c5c1-4557-a650-28969f9470cf",
@@ -13482,7 +13632,8 @@
               },
               "valid_from": "2026-12-09T11:00:00+05:30",
               "valid_to": null,
-              "created_at": "2026-12-09T15:15:00+05:30"
+              "created_at": "2026-12-09T15:15:00+05:30",
+              "updated_at": "2026-12-09T15:15:00+05:30"
             }
           ],
           "notices": [
@@ -13595,6 +13746,7 @@
           },
           "name": "week-quizzes",
           "version_no": 2,
+          "note": "Add week 3 questions",
           "sha256": "77ab4e6e0bf69c7c98cb58da4455b8b0363522b894387aaef6574dd7d55f17c1",
           "question_ids": [
             {
@@ -13843,7 +13995,7 @@
         }
       },
       "WWWAuthenticate": {
-        "description": "`Bearer`, with `error=\"invalid_token\"` when a token was sent and refused, or `error=\"insufficient_user_authentication\", max_age=300` (RFC 9470) when a recent sign-in is needed.",
+        "description": "`Bearer`, with `error=\"invalid_token\"` when a token was sent and refused, or `error=\"insufficient_user_authentication\", max_age=<seconds>` (RFC 9470) when a recent sign-in is needed: 300 for erasure and identity correction (assumed), the `unbounded_max_age` setting for an unbounded query.",
         "required": true,
         "schema": {
           "type": "string"

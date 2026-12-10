@@ -58,7 +58,8 @@ def parameters():
                             True, "sha-256=:X48E9qOokqqrvdts8nOJRJN3OWDUoyWxBf7kbu9DBPE=:"),
         # Paging
         "Cursor": _q("cursor", S("Cursor"), "The `next_cursor` of the previous page. Absent for the first page."),
-        "Limit": _q("limit", S("Limit"), "Page size, 1 to `page_size_max` (at most 100). Default 20 (assumed). Callers with `query.unbounded` may send a larger value or `all`; see the API description.", 20),
+        "Limit": _q("limit", S("Limit"), "Page size, 1 to `page_size_max` (at most 100). Default 20 (assumed). Above the maximum gets `422 validation`, and the problem carries the current maximum. "
+                    "Holders of `query.unbounded` may send a larger value or `all`, which this schema does not express; see the API description.", 20),
         # Path
         "UserId": _path("id", uuid, "The User id.", "6f1c2b7e-4a9d-4c51-8e3f-1b2a3c4d5e6f"),
         "NoticeId": _path("id", uuid, "The Notice id.", "65659145-569b-494b-967d-06e685509c2d"),
@@ -80,7 +81,8 @@ def parameters():
                             "The part number, 1 to `parts_total`. Outside that range gets `422 validation`.", 1),
         # Query
         "Archive": _q("archive", {"type": "boolean", "default": False},
-                      "With `true`, list `closed` and `archived` Runs (the Course archive). Without it, current Runs only (assumed meaning).", True),
+                      "With `true`, the Course archive: every visible Run, current and past (`scheduled`, `enrolling`, `running`, `closed`, `archived`), newest first. "
+                      "Without it, current Runs only. `draft`, `submitted` and `suspended` Runs never appear.", True),
         "Include": _q("include", {"type": "string", "enum": ["manifest"]}, "With `manifest`, the revision includes its `manifest`.", "manifest"),
         "FilePath": _q("path", {"type": "string", "minLength": 1},
                        "The file path inside the item. A path that leaves the item gets `404`.", "fig1.png", True),
@@ -112,7 +114,7 @@ def headers():
         "RetryAfter": {"description": "Seconds to wait before polling the Job, or before retrying (assumed unit: seconds).",
                        "schema": {"type": "integer", "minimum": 0}},
         "WWWAuthenticate": {"description": "`Bearer`, with `error=\"invalid_token\"` when a token was sent and refused, or "
-                                           "`error=\"insufficient_user_authentication\", max_age=300` (RFC 9470) when a recent sign-in is needed.",
+                                           "`error=\"insufficient_user_authentication\", max_age=<seconds>` (RFC 9470) when a recent sign-in is needed: 300 for erasure and identity correction (assumed), the `unbounded_max_age` setting for an unbounded query.",
                             "required": True, "schema": {"type": "string"}},
         "XRequestId": {"description": "The request id of this call. Also in every problem as `request_id`.",
                        "required": True, "schema": S("RequestId")},
@@ -124,7 +126,7 @@ PROBLEM_RESPONSES = {
     "BadRequest": (400, "malformed-request", "Malformed request: the body is not valid JSON, or a header is malformed.", "Malformed request", [], {}),
     "Unauthenticated": (401, "unauthenticated", "No token, or the token is invalid or expired.", "Authentication required", ["WWWAuthenticate"], {}),
     "ReauthenticationRequired": (401, "reauthentication-required",
-                                 "The token is refused, or its `auth_time` is older than 300 seconds (assumed). "
+                                 "The token is refused, or its `auth_time` is older than the call allows: 300 seconds here (assumed). "
                                  "`WWW-Authenticate` carries `error=\"insufficient_user_authentication\", max_age=300`; send the user back to the issuer with `max_age=300` and retry.",
                                  "Recent sign-in required", ["WWWAuthenticate"], {}),
     "SignInRequired": (401, "sign-in-required", "The item is readable once signed in, or the token is refused.", "Sign in to read this item", ["WWWAuthenticate"], {}),
@@ -139,7 +141,7 @@ PROBLEM_RESPONSES = {
     "PreconditionFailed": (412, "precondition-failed", "`If-Match` does not match the current `ETag`.", "Precondition failed", [], {}),
     "ContentTooLarge": (413, "upload-too-large", "The declared `size_bytes` exceeds `upload_max_bytes`, or a part body exceeds `part_size`.", "Upload too large", [], {}),
     "UnsupportedMediaType": (415, "unsupported-media-type", "The request `Content-Type` is not one this call takes.", "Unsupported media type", [], {}),
-    "UnprocessableContent": (422, "validation", "The body or the query fails validation. `errors` lists `{pointer, message}`.", "Validation failed", [],
+    "UnprocessableContent": (422, "validation", "The body, the query or a header fails validation. `errors` lists `{pointer, message}`.", "Validation failed", [],
                              {"errors": [{"pointer": "/size_bytes", "message": "must be at least 1"}]}),
     "PreconditionRequired": (428, "precondition-required", "`If-Match` is missing.", "If-Match required", [], {}),
     "Gone": (410, "user-erased", "The User was erased. Seen by the erased User and by `org_admin`.", "User erased", [], {}),

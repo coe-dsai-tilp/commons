@@ -1,4 +1,4 @@
-"""Generate docs/api.json (partial: info, servers, security, tags, schemas, security schemes).
+"""Generate src/API/api.json (partial: info, servers, security, tags, schemas, security schemes).
 
 Run: $S/tools/venv/bin/python -I $S/scripts/apigen/gen.py <output path>
 """
@@ -44,12 +44,23 @@ UUID or `ccc-rrr`, an item by `ccc-rrr-ii`, a role by `name`, a setting by
 responses and a scalar id in request bodies.
 
 **Pagination.** Collections are paged with an opaque `cursor` and `limit`
-(default 20, maximum `page_size_max`, at most 100). Pages are
+(default 20, assumed). The maximum is the `page_size_max` setting, which can
+never exceed the fixed ceiling of 100. A larger `limit` gets `422 validation`,
+and the problem carries the current maximum. Pages are
 `{"items": [...], "next_cursor": ...}`; `next_cursor` is null on the last page.
-There are no totals. Cursors are signed. One query returns at most
-`anonymous_result_cap` rows (anonymous) or `signed_in_result_cap` rows over
-all its pages; then `truncated` is true. A caller with `query.unbounded` is
-exempt, is audited, and needs a recent sign-in (`unbounded_max_age`).
+There are no totals. Lists sort by `-created_at` unless the call says
+otherwise. Cursors are signed, expire, and are bound to their filter and sort;
+for lists that are not public they are also bound to the caller. One query
+returns at most `anonymous_result_cap` rows (anonymous) or
+`signed_in_result_cap` rows over all its pages; then `truncated` is true.
+
+**Unbounded queries.** A caller whose grants give `query.unbounded` at the
+scope of the list (the `unbounded_reader` role) skips the result caps and may
+send a larger `limit` or `limit=all`. A page then holds at most 10,000 rows
+(assumed), and `limit=all` gives pages of that size. Each such query is
+audited (`query.unbounded`). It needs a sign-in within `unbounded_max_age`
+(3600 seconds, assumed), else `401 reauthentication-required` with
+`max_age` set to that value.
 
 **Search.** `POST .../search` takes `{"filter", "sort", "limit", "cursor"}`.
 Filters support equality, `{"in": [...]}`, ranges (`gte`, `lte`, `gt`, `lt`)
@@ -59,6 +70,12 @@ operator gets `422 validation`.
 **Concurrency.** Users (own), Orgs, Courses, Runs, Roles and Settings carry a
 strong `ETag`. `PATCH` and `PUT` on them need `If-Match`: `428` when missing,
 `412` when stale. State actions take no `If-Match`.
+
+**Jobs.** Slow work runs in a worker and is tracked by a Job. Calls that only
+start work return `202` with the Job and a `Location`. Run creation returns
+`201` with the Run and a `job` member (`repo.create`). Run `suspend`, `restore`
+and a `PATCH` that changes access return `200` with the Run and a `job`
+member; this rests on section 7 point 17, not yet confirmed (assumed).
 
 **Retries.** Create, Job-starting and action `POST`s take an optional
 `Idempotency-Key` (a client UUID, caller-scoped, kept 24 hours). Reuse with a
@@ -93,7 +110,8 @@ TAGS = [
      "Grants of a role to a User at a run, course, org or platform scope. Never deleted; ended by setting `valid_to`."),
     ("Orgs", "HEIs and partners.", "Orgs and their updates."),
     ("Catalogue", "Public listing and search of Courses.",
-     "Public catalogue reads: Courses with their current Runs, by Org, list or search."),
+     "Public catalogue reads: Courses with their current Runs, by Org, list or search. "
+     "These endpoints rest on section 7 point 16, not yet confirmed (assumed)."),
     ("Courses", "Course identity.", "Course create, read and update. A Course owns no content."),
     ("Runs", "Runs and their life cycle.",
      "Runs of a Course: create, read, update, and the state actions submit, approve, reject, archive, suspend and restore."),
