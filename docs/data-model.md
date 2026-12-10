@@ -180,19 +180,20 @@ Rules:
 | `run_auditor` | platform (default) | `content.read` (`open` Runs) and `preview.read` (`preview` Runs), read-only, within what the Run's access mode allows. Granted to every User at on-boarding, with `granted_by` null. Academic sense: someone who audits a course without credit. No attempts, posts or certificates |
 | `learner` | run | `content.read`, `content.read_enrolled`, `attempt.create`, `post.create`, `certificate.read_own`. A stored grant, created on enrolment and ended on withdrawal. `content.read_enrolled` is held by this role only _(proposed, api.md section 7 item 18)_ |
 | `author` | run, course, org | `run.create` (course or org scope), `run.write`, `repo.read`, `revision.append`, `qb.write`, `run.submit`, `course.update` (course scope) |
-| `course_moderator` | run, course, org | `run.approve`, `run.reject`, `role.grant:author` and `role.grant:learner` within the scope (confirmed), `role.read` |
+| `course_moderator` | run, course, org | everything `author` has, and `run.approve`, `run.reject`, `role.grant:author` and `role.grant:learner` within the scope (confirmed), `role.read` |
 | `forum_moderator` | run, course, org | `post.moderate`, `report.handle` |
-| `org_admin` | org | `course.create`, `role.grant:<role>` (any Org role), `run.takedown`, `run.restore`, `org.update`, `user.read`, `role.read`, `course.update` |
+| `org_admin` | org | everything `course_moderator` has, and `course.create`, `role.grant:<role>` (any Org role), `run.takedown`, `run.restore`, `org.update`, `user.read`, `role.read`, `course.update` |
 | `platform_admin` | platform | `setting.update`, `role.update`, `run.takedown` and `run.restore` anywhere (`run.restore` _proposed, api.md section 7 item 22_), `user.suspend`, `user.correct_identity` (audited, with a reason), `user.read`, `role.read`, `role.grant:org_admin`, `role.grant:platform_admin` |
 | `log_auditor` | platform, org, run | `audit.read` (read-only). Needed for CERT-In log duty. Renamed from `auditor` to avoid confusion with `run_auditor` _(assumed)_ |
-| `privacy_officer` | platform | `consent.read`, `erasure.process`, `incident.manage` (DPDP workflows), `user.read` |
+| `privacy_officer` | platform | `consent.read`, `erasure.process`, `incident.manage` (DPDP workflows), `user.read`, `audit.read` |
 | `repo_reader` | run | `repo.read`: read the Run's forge repository and copy it into a new one. Granted by an `org_admin` _(name assumed)_ |
 | `unbounded_reader` | platform, org, run | `query.unbounded`: exempt from the page maximum and depth caps, audited as `query.unbounded` _(assumed; api.md section 1)_ |
 
 **Where each permission is used.** The API (see [api.md](api.md)) checks
 `content.read`, `content.read_enrolled` and `preview.read` in the read table
-(flow 3), and `certificate.read_own` on the certificate endpoint. These are
+(flow 3). The Certificate endpoint checks ownership only. These are
 **reserved for future scope** and checked by no endpoint today:
+`certificate.read_own`,
 `attempt.create` (quizzes), `consent.read`, `erasure.process` and
 `incident.manage` (privacy officer workflows), and the forum permissions
 `post.create`, `post.moderate`, `report.handle` (separate service).
@@ -465,7 +466,7 @@ shape for later. See [future.md](future.md).
 | `user_id`        | FK User   |                                                             |
 | `run_id`         | FK Run    | Unique with `user_id`                                       |
 | `joined_rev`     | int       | Revision current when the learner joined. Informational. Learners are served `current_rev` |
-| `status`         | enum      | enrolled, completed, withdrawn, removed                     |
+| `status`         | enum      | enrolled, completed (all items not hidden are done; it stays), withdrawn, removed |
 | `enrolled_at`    | timestamptz |                                                           |
 | `source`         | enum      | self, hei, admin _(assumed)_. `admin` when a `learner` grant is made through the API by someone else |
 

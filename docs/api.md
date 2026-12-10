@@ -383,8 +383,10 @@ GET /api/v1/courses/intro-signals/runs?limit=20&cursor=eyJrIjoiLi4uIn0
      `iss`, `aud`, `exp`, `nbf`.
   2. Looks up the User by `sub` (`oidc_subject`).
   3. Refuses a `suspended` or `erasure_pending` User with
-     `403 user-suspended` _(assumed)_. An `erasure_pending` User may still
-     call `GET /users/me` and poll their erasure Job _(assumed)_. An `erased`
+     `403 user-suspended`, except on their privacy calls _(decided in
+     review)_: `GET /users/me`, their notices and marking them read, their
+     consents (list and add), erasure and its cancel, and `GET /jobs/{id}` for
+     their erasure Job. An `erased`
      User gets `410 user-erased` on every call, including their own
      `GET /users/me`. Users are never deleted from the database, for security:
      a later audit may show malicious behaviour. Erasure scrubs the personal
@@ -465,10 +467,10 @@ settings are addressed by `name` and `key`.
     "ends_at": "2026-12-16T10:12:00+05:30",
     "identity_locked_at": null,
     "consent_notices": [
-      {"purpose": "platform_use", "required": true,
+      {"purpose": "platform_use", "required": true, "language": "en",
        "notice_version": "https://github.com/…/blob/<sha>/notices/platform.md",
        "notice_sha256": "…"},
-      {"purpose": "marketing", "required": false,
+      {"purpose": "marketing", "required": false, "language": "en",
        "notice_version": "https://github.com/…/blob/<sha>/notices/marketing.md",
        "notice_sha256": "…"}
     ]
@@ -492,7 +494,10 @@ settings are addressed by `name` and `key`.
 - `onboarding.finished` is true once `finished_at` is set.
 - `onboarding.consent_notices` is the current privacy notice per consent
   purpose, the text the User must see before consenting. It comes from the
-  platform setting `consent_notices` _(assumed)_.
+  platform setting `consent_notices` _(assumed)_. There is one entry per purpose
+  and `language` (a BCP 47 tag). Each notice is offered in English and at least
+  one Indian language _(decided in review; which language is open)_. The client
+  picks one, and the Consent row's `notice_version` says which.
 - `grants` lists the caller's active grants.
 - `notices` lists the caller's unread Notices, newest first, at most 20
   _(assumed)_. All Notices are at `GET /users/me/notices`.
@@ -1182,9 +1187,12 @@ are future _(assumed)_.
 
 | Platform side | Forge side |
 |---------------|------------|
-| `author` on the Run | Write collaborator. Never Admin |
+| `run.write` on the Run, from a grant at any scope (Run, Course, Org) | Write collaborator. Never Admin |
 | `repo_reader` on the Run (granted by an `org_admin`, for example so the author of a new Run can copy an earlier one) | Read collaborator |
 | Run `closed` or `archived` | Write collaborators demoted to Read |
+
+Grants with a future start or end are caught by the nightly reconcile
+_(assumed)_.
 
 **New repository.** It starts empty, or as a copy of a repository the author can
 read (`fork_of`). A Forgejo fork is not used: the worker clones the origin and
@@ -1230,7 +1238,7 @@ Job _(name assumed)_. Suspension and erasure use the admin bot.
 
 | Event | Effect on the forge |
 |-------|---------------------|
-| `author` grant ends | Collaborator removed, or kept as Read if a `repo_reader` grant remains |
+| A grant giving `run.write` starts or ends | Collaborator added, or removed (kept as Read if a `repo_reader` grant remains) |
 | `repo_reader` grant ends | Read collaborator removed |
 | Run `closed` or `archived` | Write demoted to Read |
 | User suspended | All collaborator entries, SSH keys, tokens and sessions removed or disabled |
@@ -1484,7 +1492,9 @@ Job or acts. "None" means neither.
 | `GET /users/me/notices` | All Notices, newest first | Signed in | None |
 | `POST /users/me/notices/{id}/read` | Set `read_at`. `204` | Owner | `Idempotency-Key` (optional) |
 | `POST /users/me/erasure` | Ask for erasure. Sets `erasure_pending`. `202` Job (`user.erasure`) | Signed in | `Idempotency-Key` (optional) |
+| `POST /users/me/erasure/cancel` | Cancel an erasure in the grace period. `200` User | Signed in | `Idempotency-Key` (optional) |
 | `GET /users/{id}` | Read another User. Audited | `user.read` | None |
+| `POST /users/search` | Find one User by exact email: `{email}`. `200` `{id, name}`, else `404`. Audited, rate-limited | `user.read` or a `role.grant:<role>` | None |
 | `POST /users/{id}/suspend`, `/unsuspend` | With a reason. Audited. `suspend` needs `active`, `unsuspend` needs `suspended`; other states get `409 invalid-transition`. `200` User | `user.suspend` | `Idempotency-Key` (optional) |
 | `POST /users/{id}/identity-correction` | Change locked fields, with a reason. Audited. `200` User | `user.correct_identity` | `Idempotency-Key` (optional) |
 
@@ -1543,6 +1553,15 @@ returns `401 reauthentication-required` with `max_age=300` in
 `max_age=300` and retries. The same rule applies to
 `POST /users/{id}/identity-correction` (the admin's own `auth_time`). It is
 checked in the API, against the claim from the broker _(decided in review)_.
+
+`POST /users/me/erasure/cancel` takes no body and needs a recent sign-in, like
+the request. It works only while the User is `erasure_pending`, else
+`409 invalid-transition`. The User goes back to the status held before, so a
+suspension stays. The erasure Job ends with `{"erased": false}` _(decided in
+review)_.
+
+`POST /users/search` matches the whole email, ignoring case _(assumed)_. `name`
+is the legal name, null before on-boarding. It is audited as `user.read`.
 
 `POST /users/{id}/suspend` is allowed only from `active`, and `/unsuspend` only from `suspended`. Other states get `409 invalid-transition`.
 
@@ -1673,6 +1692,7 @@ _(assumed)_.
 | Call | Purpose | Permission | Headers |
 |------|---------|------------|---------|
 | `POST /courses/{course}/runs` | Create a `draft` Run. Allocates `code`. Creator gets `author` and `course_moderator` on it. `201` Run with `job` | `run.create` | `Idempotency-Key` (optional) |
+| `GET /runs?status=&org=&course=` | The Runs the caller works on, in any status, paged, newest first | `run.write`, `run.approve` or `run.takedown` | None |
 | `GET /runs/{run}` | The Run | Visible Runs | None |
 | `PATCH /runs/{run}` | `name`, dates, `capacity`, `certificate_rules`, `meta`, `access_mode`, `access_audience`. `200` Run (with `job` if access changed) | `run.write` | `If-Match` |
 | `POST /runs/{run}/submit` | `draft` to `submitted`. `200` Run | `run.submit` | `Idempotency-Key` (optional) |
@@ -1854,7 +1874,7 @@ The Job's result carries the new `question_bank_id` and `version_no`
 | `POST /enrolments/{id}/withdraw` | Withdraw. Flow 4. `200` Enrolment | Owner | `Idempotency-Key` (optional) |
 | `GET /enrolments/{id}/progress` | Progress rows, paged (at most one per item) | Owner | None |
 | `PUT /enrolments/{id}/progress/{item_id}` | `{state, last_position}`. `200` Progress | Owner, with `content.read_enrolled` on the Run | None _(assumed, see below)_ |
-| `GET /enrolments/{id}/certificate` | The Certificate | Owner, with `certificate.read_own` on the Run | None |
+| `GET /enrolments/{id}/certificate` | The Certificate | Owner | None |
 
 - `PUT …/progress/{item_id}` body `{"state": "in_progress", "last_position": 312}`.
   It returns `200` with the Progress, whether the row was created or updated
@@ -1864,6 +1884,12 @@ The Job's result carries the new `question_bank_id` and `version_no`
   forward (`not_started`, `in_progress`, `done`) _(assumed)_. A backward move
   is ignored and the current row returned. Because of that, the call takes no
   `If-Match`: two writers cannot lose a step _(assumed)_.
+- An Enrolment becomes `completed` when every item of the current revision that
+  is not `hidden` is `done`. It is checked on each progress write, and by a
+  nightly sweep. It stays `completed`, even if items are added later
+  _(decided in review; the rule is assumed)_.
+- An earned Certificate stays readable by its owner after withdrawal, removal or
+  takedown _(decided in review)_.
 - Moderators and authors see progress in aggregate only, through a later
   reporting endpoint. Reporting is out of scope now (section 6).
 - The Certificate's `download` is a short-lived SignedUrl to the PDF. `404`
@@ -1971,7 +1997,7 @@ proposed, for review.
     tests permissions only: `content.read_enrolled` for enrolled reads,
     `content.read` for `open` Runs with audience `run_auditor`, and
     `preview.read` for `preview` Runs with that audience. `certificate.read_own`
-    guards the certificate endpoint. `attempt.create`, `consent.read`,
+    is not checked: the owner reads the certificate (point 28). `attempt.create`, `consent.read`,
     `erasure.process` and `incident.manage` are reserved for future scope.
 19. **Multi-file items and gated serving.** _Decided._ `…/files?path=` replaces
     `…/files/{path}`, because OpenAPI cannot express a path parameter with
@@ -2019,3 +2045,14 @@ proposed, for review.
     endpoint and filter in `detail`. Their `org` and `run` are set when the
     search is limited to one, so scoped auditors can see it. For settings and
     roles, `object_id` is the row's UUID and `detail` holds the key or name.
+28. **Completion.** _Decided._ See section 5.7. Certificate rules and the issue
+    trigger are future work.
+29. **Run list for staff.** _Decided._ `GET /runs` serves authors, course
+    moderators, org admins and platform admins.
+30. **Finding a User.** _Decided._ `POST /users/search` by exact email.
+31. **Role hierarchy.** _Decided._ `org_admin` includes `course_moderator`,
+    which includes `author` (data model, Role). Forge access follows `run.write`
+    at any scope. So org admins can write to every repository of their Org.
+32. **Privacy rights.** _Decided._ Suspended Users keep their privacy calls,
+    erasure can be cancelled, consent notices carry a language, and
+    `privacy_officer` gets `audit.read`.

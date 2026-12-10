@@ -166,9 +166,9 @@ defect, noted for the record.
 
 ## Cross-check results
 
-- `tools/crosscheck.py`: 73 section 5 call entries (the `GET /courses?org=&q=` row repeats `GET /courses`) map to the 72 operations, and every operation maps back to a row. 0 failures. _(assumed)_
+- `tools/crosscheck.py`: 76 section 5 call entries (the `GET /courses?org=&q=` row repeats `GET /courses`) map to the 75 operations, and every operation maps back to a row. 0 failures. _(assumed)_
 - Every Permission column string (23) appears in an `x-permission`. The Headers column matches `x-idempotency`, `x-if-match` and the parameters on every row. _(assumed)_
 - The 32 problem types of the section 1 table equal the ProblemType enum. Every slug used in api.md text and in the file's response descriptions is in the enum. _(assumed)_
-- 72 operationIds, all unique and lowerCamelCase. 1404 `$ref`s, 0 unresolved. 0 components unreachable from the paths. _(assumed)_
-- 882 examples (request, response, problem and parameter) validate against their schemas with format checks. The 19 schema-level `examples` also validate. _(assumed)_
-- Counts: 58 paths, 72 operations, 150 schemas, 17 tags, 20 responses, 39 parameters, 7 headers, 16 examples, 2 security schemes. _(assumed)_
+- 75 operationIds, all unique and lowerCamelCase. 1449 `$ref`s, 0 unresolved. 0 components unreachable from the paths. _(assumed)_
+- 919 examples (request, response, problem and parameter) validate against their schemas with format checks. The 19 schema-level `examples` also validate. _(assumed)_
+- Counts: 61 paths, 75 operations, 152 schemas, 17 tags, 20 responses, 41 parameters, 7 headers, 16 examples, 2 security schemes. _(assumed)_

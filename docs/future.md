@@ -22,6 +22,8 @@ current work. See [data-model.md](data-model.md).
 - **Grievance workflow.** Outsourced to forge issues for now.
 - **Item id rule.** `ccc-rrr-ii` is a platform admin setting and expected to
   change.
+- **Certificate rules.** Their schema and what triggers issue. Until quizzes
+  exist, no certificate is issued.
 - **Quiz.** Quiz descriptors, attempts and grading. Only the question bank
   and its samplers are in scope now.
 - **More roles.** `hei_verifier`, `guardian` and `tenant_admin`.

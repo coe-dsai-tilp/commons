@@ -285,6 +285,18 @@ def build_paths():
        onb=False, forb=False, idem="optional-key",
        responses={"202": ok(202, ACCEPTED, S("Job"), job("user.erasure", run=None, course=None), headers=["Location", "RetryAfter"])},
        extra=[(401, "reauthentication-required")])
+    op("POST", "/users/me/erasure/cancel", "cancelErasure", "Users", "Cancel an erasure",
+       "Signed in",
+       "Cancel an erasure in the grace period. The User goes back to the status held before, and the erasure Job ends with "
+       "`erased: false`. Needs a recent sign-in, like the request. Any other status gets `409 invalid-transition`.",
+       onb=False, forb=False, idem="optional-key",
+       responses={"200": ok(200, "The User.", S("User"), example_ref="User")},
+       extra=[(401, "reauthentication-required"), (409, "invalid-transition")])
+    op("POST", "/users/search", "findUser", "Users", "Find a User by email",
+       "`user.read` or a `role.grant:<role>`",
+       "Find one User by the whole email, ignoring case. Audited (`user.read`) and rate-limited. No match is `404`.",
+       body=json_body(S("UserLookup"), {"email": ("By email", {"email": "asha@example.org"})}),
+       responses={"200": ok(200, "The User found.", S("UserFound"), {"id": uid("user-found"), "name": "Asha Rao"})})
     op("GET", "/users/{id}", "getUser", "Users", "Read another User",
        "`user.read`",
        "Read another User. Audited (`user.read`). `user.read` is held by `platform_admin`, `privacy_officer`, and `org_admin` for members of the Org. "
@@ -470,6 +482,12 @@ def build_paths():
            "capacity": None, "access_mode": "closed", "access_audience": None, "certificate_rules": None, "meta": {}, "fork_of": None})}),
        responses={"201": ok(201, "The `draft` Run, with the Job `repo.create`.", S("RunWithJob"),
                             dict(draft, job=jobref("repo.create")), headers=["Location", "ETag"])})
+    op("GET", "/runs", "listRuns", "Runs", "List the Runs the caller works on",
+       "`run.write`, `run.approve` or `run.takedown`",
+       "Runs in any status on which the caller holds one of these permissions, newest first. Paged. Filters `status`, `org` and `course`.",
+       params=("QRunStatus", "QOrg", "QCourse", "Cursor", "Limit"),
+       responses={"200": ok(200, "A page of Runs.", S("RunList"), page(obj("Run")))},
+       extra=[(401, "reauthentication-required")])
     op("GET", "/runs/{run}", "getRun", "Runs", "Read a Run",
        "Visible Runs",
        "The Run. A `draft`, `submitted` or `suspended` Run is `404` to everyone without `run.write`, `run.approve` or `run.takedown` on it. "
@@ -746,10 +764,9 @@ def build_paths():
        responses={"200": ok(200, "The Progress row.", S("Progress"), example_ref="Progress")},
        extra=[(403, "enrolment-required"), (403, "not-yet-available")])
     op("GET", "/enrolments/{id}/certificate", "getCertificate", "Enrolments", "Read the certificate",
-       "Owner, with `certificate.read_own` on the Run",
+       "Owner",
        "The Certificate. `download` is a short-lived SignedUrl to the PDF. `404` while there is no certificate. A worker issues it "
-       "(Job `certificate.issue`) when `certificate_rules` are met (assumed). `certificate.read_own` rests on section 7 point 18, not "
-       "yet confirmed (assumed).",
+       "(Job `certificate.issue`) when `certificate_rules` are met (assumed). The owner can read it whatever the Enrolment status.",
        responses={"200": ok(200, "The Certificate.", S("Certificate"), example_ref="Certificate")})
 
     # 5.9 Platform -------------------------------------------------------------------------

@@ -21,7 +21,7 @@ PROBLEM_TYPES = [
     ("unsupported-media-type", 415, "The request `Content-Type` is not one the endpoint takes."),
     ("onboarding-required", 403, "On-boarding is not finished, and the call needs it."),
     ("email-not-allowed", 403, "The OIDC email does not match `email_pattern`, or is not verified."),
-    ("user-suspended", 403, "The caller's User is suspended. An `erasure_pending` User gets it too, except on `GET /users/me` and when polling their erasure Job (assumed)."),
+    ("user-suspended", 403, "The caller's User is suspended. An `erasure_pending` User gets it too, except on their privacy calls: `GET /users/me`, notices, consents, erasure and its cancel, and their erasure Job."),
     ("user-erased", 410, "The User was erased. Returned to the erased User's own calls and to any `org_admin` who addresses them. Others get `404`."),
     ("identity-locked", 409, "An identity field was changed after the lock."),
     ("invalid-transition", 409, "The resource is not in a state that allows this action. For Runs, `approve` with unmet preconditions also gives `missing`."),
@@ -50,7 +50,7 @@ PROBLEM_TYPES = [
 AUDIT_ACTIONS = [
     "user.create", "user.login", "user.onboard", "user.update", "user.identity_lock",
     "user.identity_correct", "user.suspend", "user.unsuspend", "user.read",
-    "user.erasure_request", "user.erase", "query.unbounded",
+    "user.erasure_request", "user.erasure_cancel", "user.erase", "query.unbounded",
     "consent.grant", "consent.withdraw",
     "role.grant", "role.revoke", "role.create", "role.update",
     "org.update", "course.create", "course.update",
@@ -310,7 +310,10 @@ def build_schemas():
         }])
 
     # Users, notices and consents ------------------------------------------------------
-    s["ConsentNotice"] = obj(["purpose", "required", "notice_version", "notice_sha256"], {
+    s["UserLookup"] = obj(["email"], {"email": {"type": "string", "format": "email"}}, "Exact email to find.")
+    s["UserFound"] = obj(["id", "name"], {"id": S("Uuid"), "name": {"type": ["string", "null"], "description": "Legal name. Null before on-boarding."}}, "The User found.")
+    s["ConsentNotice"] = obj(["purpose", "required", "language", "notice_version", "notice_sha256"], {
+        "language": {"type": "string", "description": "BCP 47 tag. Each notice is offered in English and at least one Indian language."},
         "purpose": S("ConsentPurpose"),
         "required": {"type": "boolean", "description": "Whether a grant is needed to finish on-boarding."},
         "notice_version": S("NoticeVersion"),

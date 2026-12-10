@@ -35,12 +35,14 @@
         {
           "purpose": "platform_use",
           "required": true,
+          "language": "en",
           "notice_version": "https://github.com/commons-org/commons/blob/e3b0c44298fc1c149afbf4c8996fb92427ae41e4/notices/platform.md",
           "notice_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         },
         {
           "purpose": "marketing",
           "required": false,
+          "language": "en",
           "notice_version": "https://github.com/commons-org/commons/blob/e3b0c44298fc1c149afbf4c8996fb92427ae41e4/notices/marketing.md",
           "notice_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         }
