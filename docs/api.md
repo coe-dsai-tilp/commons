@@ -46,9 +46,9 @@ Contents:
 
 | Thing | Path form | Accepted values |
 |-------|-----------|-----------------|
-| User, Org, Enrolment, Post, Report, Grant | `{id}` | UUID |
+| User, Org, Enrolment, Grant | `{id}` | UUID |
 | Course | `{course}` | UUID, or `slug` |
-| Run | `{run}` | UUID, or `ccc-rrr` (Course code and Run code, for example `a3f-0b2`) _(assumed)_ |
+| Run | `{run}` | UUID, or `ccc-rrr` (Course code and Run code, for example `a3f-0b2`). Also reachable as `/courses/{course}/runs/{rrr}` |
 | Item | `{item_id}` | `ccc-rrr-ii`, for example `a3f-0b2-7c`. Must belong to the Run in the path, or `404` |
 | Revision | `{rev_no}` | Integer, 1, 2, 3 ... |
 | Role | `{name}` | Role name, for example `author` |
@@ -56,7 +56,10 @@ Contents:
 
 Both forms of a Course or Run address the same resource. Responses always
 carry the UUID and the short form, so clients can store either. There is no
-redirect between the forms.
+redirect between the forms. A Run is also addressed by its `code` inside its
+Course (`GET /courses/{course}/runs/{rrr}`, which accepts the Course `slug`).
+The readable form is for public pages and search engines; the short form is
+for API clients.
 
 ### Errors
 
@@ -228,7 +231,7 @@ allowed(user, permission, resource):
 ```
 
 - **Granting roles.** `role.grant` is qualified by the role handed out, as
-  `role.grant:<role>` _(assumed)_. So `course_moderator` holds
+  `role.grant:<role>`. So `course_moderator` holds
   `role.grant:author` and `role.grant:learner`, and `org_admin` holds
   `role.grant:*` for Org roles. The target scope must lie inside a scope where
   the caller holds the permission.
@@ -440,8 +443,8 @@ sequenceDiagram
 
 1. The User is created on the first authenticated call (just-in-time), not
    at the provider. `onboarding_ends_at` is `now()` plus the on-boarding
-   window. The window length is a platform setting `onboarding_window`, for
-   example `P7D` _(assumed: new setting)_.
+   window. The window length is a platform setting `onboarding_window` in the
+   data model, for example `P7D`.
 2. The `run_auditor` grant at platform scope is created in the same
    transaction.
 3. `GET /users/me` returns the notice the User must see: its
@@ -458,7 +461,8 @@ sequenceDiagram
    any identity change returns `409 identity-locked`. Only the audited admin
    path (`POST /users/{id}/identity-correction`) can change it then.
 6. A minor's on-boarding needs a guardian. The guardian model is future, so
-   for now a minor finishes on-boarding but cannot enrol _(assumed)_.
+   for now a minor finishes on-boarding but cannot enrol. Minor management is
+   future work ([future.md](future.md)).
 
 ### Flow 2. Revision upload
 
@@ -470,16 +474,27 @@ sequenceDiagram
     participant C as Client
     participant A as API
     participant S as S3
+    participant Q as SQS
     participant W as Worker
     participant D as DB
     C->>A: POST /runs/{run}/uploads (size, sha256)
-    A->>D: Upload row (quarantine key, expiry)
-    A-->>C: 201 upload_id, put_url, expires_at
-    C->>S: PUT ZIP to quarantine (signed URL)
+    A->>S: CreateMultipartUpload (uploads bucket)
+    A->>D: Upload row, status open
+    A-->>C: 201 upload_id, part_size, parts_total, expires_at
+    loop each part, client side split
+        C->>A: PUT /uploads/{id}/parts/{n} (bytes, sha256)
+        A->>S: UploadPart
+    end
+    C->>A: POST /uploads/{id}/complete
+    A->>S: CompleteMultipartUpload
+    A->>D: Upload status complete
     C->>A: POST /runs/{run}/revisions (upload_id, note)
-    A->>D: Job row
+    A->>D: Job row, status queued
+    A->>Q: Message {job_id}
     A-->>C: 202 Job
-    W->>S: Fetch ZIP from quarantine
+    Q->>W: Message {job_id}
+    W->>D: Job processing
+    W->>S: Fetch ZIP from the uploads bucket
     W->>W: Validate, scan, parse manifest, allocate item ids, check schedule, WCAG
     W->>S: Write files to runs/<run_id>/<rev_no>/
     W->>D: Append revision (trigger: integrity check under row lock)
@@ -498,11 +513,19 @@ sequenceDiagram
 Steps:
 
 1. `POST /runs/{run}/uploads` with `{"size_bytes": ..., "sha256": ...}`.
-   Needs `revision.append`. Returns a signed `PUT` URL into the quarantine
-   prefix, valid for 15 minutes _(assumed)_, and the size cap. S3 checks the
-   size and the checksum (`x-amz-checksum-sha256`) on the `PUT`.
-2. The client `PUT`s the ZIP straight to S3. The API server never handles the
-   bytes.
+   Needs `revision.append`. The API checks `size_bytes` against the platform
+   setting `upload_max_bytes`, opens an S3 multipart upload in the `uploads`
+   bucket, writes an `upload` row, and returns the `upload_id`, `part_size`
+   and `parts_total`.
+2. The client splits the file into parts of `part_size` and sends each with
+   `PUT /uploads/{id}/parts/{n}` (raw bytes, header `Content-Digest` with the
+   part's SHA-256). The API streams each part to S3 and refuses a part whose
+   digest does not match. Parts may be sent in any order and in parallel, and
+   a part can be sent again. `GET /uploads/{id}` lists the parts received, so
+   an interrupted upload resumes. Then `POST /uploads/{id}/complete` makes the
+   API complete the S3 upload. Clients never write to S3 and only read through
+   signed URLs. Each part stays under the edge's request body limit, which is
+   the reason for the split.
 3. `POST /runs/{run}/revisions` with one of:
 
    ```json
@@ -511,12 +534,17 @@ Steps:
    {"kind": "schedule", "schedule": {"a3f-0b2-07": {"starts_at": "…", "ends_at": "…"}}, "note": "…"}
    ```
 
-   - `bundle` and `forge` return `202` with a Job.
+   - `bundle` and `forge` return `202` with a Job. For a `bundle` the upload
+     must be `complete` and belong to this Run. The API writes a `job` row with
+     status `queued`, and sends `{job_id}` to the build queue. It does not wait
+     for the build. The worker checks the whole-file `sha256` and fails the
+     Job with `validation` on a mismatch.
    - `schedule` is synchronous: it copies the current revision, replaces the
      schedule entries given, validates them, appends, and returns `201` with
      the new Revision. Item ids do not change, so the integrity check cannot
      fail.
-4. The worker: validates the ZIP (path traversal, symlinks, size and
+4. A worker listening on the queue picks up the message, loads the `job` row
+   and sets it `processing`. It validates the ZIP (path traversal, symlinks, size and
    file-count caps, expansion ratio, file-type whitelist), scans for malware,
    parses the manifest, allocates item numbers for new paths and carries ids
    forward through the path-to-id map, merges the schedule (UI, then
@@ -532,6 +560,16 @@ Steps:
 7. `current_rev` moves to the new revision. Learners get it on their next
    read. Before go-live, the same flow builds the first revisions of a
    `draft` Run.
+
+**Queue and storage** _(decided in review)_. Dispatch is an SQS standard queue
+with a dead-letter queue (after 3 receives). The message carries only the job
+id; the `job` row is the source of truth for status. The queue, the `uploads`
+bucket and the worker's IAM role are part of the IaC. Workers reach SQS and S3
+through VPC endpoints. A sweeper re-sends jobs left `queued` for more than 5
+minutes (the send failed after the row was written). Workers are idempotent per
+job id, so redelivery is safe. Messages in the dead-letter queue mark their job
+`failed` with problem `internal`. See
+[aws-sqs-pricing-and-gotchas.md](notes/aws-sqs-pricing-and-gotchas.md) for cost.
 
 For a `forge` revision, step 1 and 2 are skipped. The worker fetches the
 commit from the forge, builds the bundle, and records `source_repo`,
@@ -643,7 +681,7 @@ the same transaction _(assumed)_.
 `If-Match`. Needs `run.takedown` (Org admin or platform admin).
 
 1. In one transaction: `status` becomes `suspended`, the previous status is
-   kept (`meta.suspended_from` _(assumed)_), and an AuditEvent `run.suspend`
+   kept (`meta.suspended_from`), and an AuditEvent `run.suspend`
    records the reason.
 2. From that moment the API returns `404` for the Run to everyone without
    `run.write`, `run.approve` or `run.takedown`. No new enrolments, attempts,
@@ -695,8 +733,8 @@ The `notice_version` and `notice_sha256` sent must be the ones the server
 offered, or `422`. The server sets `recorded_at` and `source` (from the
 client the token was issued to) _(assumed)_.
 
-`user.read` is not yet in the Role table. It would sit with `platform_admin`,
-`privacy_officer` and `org_admin` (for members of the Org) _(assumed)_.
+`user.read` is in the Role table, held by `platform_admin`, `privacy_officer`
+and `org_admin` (for members of the Org) _(assumed)_.
 
 ### 5.2 Roles and grants
 
@@ -724,8 +762,8 @@ client the token was issued to) _(assumed)_.
 - The call is all or nothing: if any role is not grantable by the caller, no
   grant is made (`403`).
 - A User can always read their own grants through `GET /users/me`.
-- `role.read` is not yet in the Role table _(assumed: held by `org_admin`,
-  `course_moderator` and `platform_admin` at their scopes)_.
+- `role.read` is in the Role table, held by `org_admin`, `course_moderator`
+  and `platform_admin` at their scopes _(assumed)_.
 
 ### 5.3 Orgs and courses
 
@@ -738,10 +776,11 @@ client the token was issued to) _(assumed)_.
 | `GET /courses/{course}` | Teaser page: summary and current Runs | Public |
 | `PATCH /courses/{course}` | Edit `title`, `summary`, `meta`. `slug` and `code` never change | `course.update`, `If-Match` |
 | `GET /courses/{course}/runs?archive=true` | Runs of the Course. Without `archive`, current Runs only | Public, visible Runs only |
+| `GET /courses/{course}/runs/{rrr}` | One Run by its code inside the Course. Same object as `GET /runs/{run}` | As for `GET /runs/{run}` |
 
 Creating an Org is a platform admin task, done by seeding for now
-_(assumed)_. `course.update` is not yet in the Role table _(assumed: with
-`org_admin`, and `author` at Course scope)_.
+_(assumed)_. `course.update` is in the Role table, held by `org_admin`, and by
+`author` at Course scope _(assumed)_.
 
 ### 5.4 Runs
 
@@ -788,7 +827,11 @@ wrong move returns `409 invalid-transition`.
 
 | Call | Purpose | Permission |
 |------|---------|------------|
-| `POST /runs/{run}/uploads` | Signed `PUT` URL into quarantine. Flow 2 | `revision.append` |
+| `POST /runs/{run}/uploads` | Open a multipart upload. Flow 2 | `revision.append` |
+| `PUT /uploads/{id}/parts/{n}` | Send part `n` (raw bytes, `Content-Digest`). Idempotent | The upload's creator |
+| `GET /uploads/{id}` | Status and the parts received | The upload's creator |
+| `POST /uploads/{id}/complete` | Complete the upload | The upload's creator |
+| `DELETE /uploads/{id}` | Abort and delete the parts | The upload's creator |
 | `POST /runs/{run}/revisions` | Append a revision: `bundle`, `forge` (`202`), or `schedule` (`201`) | `revision.append` |
 | `GET /runs/{run}/revisions` | History, newest first. `manifest` left out | `run.write` or `run.approve` |
 | `GET /runs/{run}/revisions/{rev_no}?include=manifest` | One revision | `run.write` or `run.approve` |
@@ -800,27 +843,32 @@ wrong move returns `409 invalid-transition`.
 ```json
 {
   "upload_id": "…",
-  "put_url": "https://<bucket>.s3.ap-south-1.amazonaws.com/quarantine/…?X-Amz-…",
-  "headers": {"x-amz-checksum-sha256": "…"},
-  "expires_at": "2026-12-09T15:15:00+05:30",
-  "max_bytes": 2147483648
+  "part_size": 8388608,
+  "parts_total": 240,
+  "expires_at": "2026-12-10T15:15:00+05:30"
 }
 ```
 
-An upload can be used for one revision only. Unused uploads are deleted after
-24 hours _(assumed)_.
+The limits are platform settings, not constants: `upload_max_bytes` (default
+2 GiB), `upload_part_size` (default 8 MiB, at least 5 MiB because of S3, and
+below the edge's body limit), and `upload_expiry` (default `P1D`, after which
+an open upload is aborted). All are _(assumed)_ defaults. The `job` row
+records the upload, and a second use is refused. A lifecycle rule aborts
+incomplete multipart uploads and deletes objects after 7 days _(assumed)_.
+Question banks use the same bucket and endpoints, through
+`POST /courses/{course}/question-banks/{name}/uploads`.
 
 **Question banks.** A revision may name a `question_bank_id`. Banks have their
 own upload flow, the same three steps:
 
 | Call | Purpose | Permission |
 |------|---------|------------|
-| `POST /orgs/{id}/question-banks/{name}/uploads` | Signed `PUT` URL | `qb.write` |
-| `POST /orgs/{id}/question-banks/{name}/versions` | Body `{upload_id}`. `202` Job builds version n+1 | `qb.write` |
-| `GET /orgs/{id}/question-banks`, `…/{name}/versions` | Names, versions, hashes and question ids. Never the questions | `qb.write` or `run.write` in the Org |
+| `POST /courses/{course}/question-banks/{name}/uploads` | Open a multipart upload. Parts go to `/uploads/{id}/parts/{n}` | `qb.write` |
+| `POST /courses/{course}/question-banks/{name}/versions` | Body `{upload_id}`. `202` Job builds version n+1 | `qb.write` |
+| `GET /courses/{course}/question-banks`, `…/{name}/versions` | Names, versions, hashes and question ids. Never the questions | `qb.write` or `run.write` in the Course |
 
-Banks belong to the Org, so `qb.write` at Run scope does not reach them. See
-section 7.
+Banks belong to a Course. `qb.write` on a bank passes for an `author` of any Run
+in that Course, or `author` at Course or Org scope (section 7, item 12).
 
 ### 5.6 Reading content
 
@@ -854,23 +902,11 @@ section 7.
 
 ### 5.8 Forum
 
-| Call | Purpose | Permission |
-|------|---------|------------|
-| `GET /runs/{run}/posts?parent=` | Threads, or replies to `parent` | See below |
-| `POST /runs/{run}/posts` | `{title, body}` for a thread, `{parent_id, body}` for a reply | `post.create` |
-| `GET /posts/{id}` | One post | As for the list |
-| `POST /posts/{id}/reports` | `{reason, detail}` | `post.create` |
-| `POST /reports/search`, `GET /reports?run=&status=` | Reports to handle | `report.handle` |
-| `PATCH /reports/{id}` | `{status: actioned or dismissed, resolution}` | `report.handle`, `If-Match` |
-| `POST /posts/{id}/moderate` | `{action: hide, remove or restore, reason}` | `post.moderate` |
-
-- Reading the forum needs sign-in. Posts carry names, so they are never on
-  the public path. Learners read it, and so do `run_auditor`s when the Run is
-  `open` _(assumed)_.
-- `hidden` and `removed` posts are `404` to all but moderators and the author
-  of the post.
-- Editing and deleting own posts is not offered now _(assumed)_.
-- `resolution` is required to close a report.
+Out of scope. The forum is a separate service with its own API, so this API
+has no forum endpoints _(decided in review)_. The two services share the User
+identity (the same OIDC token) and the Run id. How the forum learns who may
+read or post in a Run (for example an enrolment check call) is left to its own
+design.
 
 ### 5.9 Platform
 
@@ -882,8 +918,9 @@ section 7.
 | `GET /audit-events?object_id=&from=&to=` | Bot subset | `audit.read` |
 | `GET /healthz` | Liveness. No data, no auth | None |
 
-`log_auditor` at Org or Run scope sees only events about objects in that
-scope. AuditEvent has no Org or Run column for that yet. See section 7.
+`log_auditor` at Org or Run scope sees only events whose `org_id` or `run_id`
+falls inside the grant's scope. Platform-level events have both null and are
+visible only to platform-scope `log_auditor`s. See section 7.
 
 ## 6. Out of scope now
 
@@ -895,44 +932,52 @@ scope. AuditEvent has no Org or Run column for that yet. See section 7.
   `POST /users/me/erasure`.
 - Webhooks and an event stream. Jobs are polled.
 - Reporting and analytics for authors and Orgs.
+- The forum, including posts, reports and moderation. A separate service.
 
 See [future.md](future.md).
 
 ## 7. For review
 
-Points this draft had to decide or found missing. Items 1 to 5 touch the data
-model.
+Points this draft had to decide or found missing. Items 1 to 5 are decided and
+recorded in the data model.
 
-1. **Jobs and uploads need storage.** The data model has no table for them.
-   Proposal: `job(id, kind, status, created_by, run_id, result, problem,
-   warnings)` and `upload(id, run_id, quarantine_key, size_bytes, sha256,
-   expires_at, used_at)`.
-2. **AuditEvent scope columns.** A `log_auditor` scoped to an Org or Run needs
-   `org_id` and `run_id` (nullable) on AuditEvent, filled at write time.
-3. **Missing permissions** in the Role table: `user.read`, `role.read`,
-   `course.update`, and `role.grant` qualified by role (`role.grant:author`).
-4. **New setting** `onboarding_window` (for example `P7D`).
-5. **`meta.suspended_from`** keeps the status to restore. Could be a column
-   instead.
-6. **Run short form** `ccc-rrr` in paths (`/runs/a3f-0b2`). The outline had
-   "Runs by `code` inside a Course".
+1. **Jobs and uploads.** _Decided._ A `job` table (now in the data model), an
+   SQS queue with a dead-letter queue for dispatch, and a dedicated `uploads`
+   bucket in the IaC. Superseded in part by item 8: uploads now go through the
+   API, so there is a small `upload` table.
+2. **AuditEvent scope columns.** _Decided._ AuditEvent gets nullable `org_id` and `run_id`, set at write time, so scoped `log_auditor` grants can filter.
+3. **Missing permissions.** _Decided._ `user.read`, `role.read`, `course.update` and `role.grant:<role>` per role are now in the Role table.
+4. **New setting.** _Decided._ `onboarding_window` is an ISO 8601 duration, default `P7D`, and a platform setting in the data model. It applies to Users who first log in after a change.
+5. **`meta.suspended_from`** keeps the status to restore. _Decided._ It stays in
+   the Run's `meta`, not a column.
+6. **Run short form** `ccc-rrr` in paths (`/runs/a3f-0b2`). _Decided._ Allowed
+   alongside the outline's `code` inside a Course
+   (`/courses/<slug>/runs/<rrr>`), which stays for human-readable public
+   URLs (SEO).
 7. **`401`/`403` on items** of a visible Run, instead of `404`, because the
-   outline already shows them.
-8. **Multi-file items** on the gated path: one signed URL per file through
-   `…/files/{path}`. The alternative is signed cookies, which tie us to the
-   CDN provider.
+   outline already shows them. _Decided._ `404` stays for a Run the caller
+   cannot see at all.
+8. **Multi-file items and uploads.** _Decided._ Gated multi-file items keep one
+   signed URL per file through `…/files/{path}`. Uploads go through the API in
+   parts split by the client, and S3 is read-only for clients. Part size, the
+   size cap and the upload expiry are platform settings. This adds an `upload`
+   table (item 1 had none).
 9. **Schedule-only revisions** are synchronous. Bundle and forge revisions are
-   jobs.
+   jobs. _Decided._
 10. **Rollback.** There is no "make revision n current again". A hot-fix is a
     new revision. Add a rollback later if needed; it would go through the same
-    integrity check.
+    integrity check. _Decided._ No rollback for now.
 11. **Enrolment window** decides, not the status: enrolment works in
-    `scheduled`, `enrolling` or `running`, while the window is open.
-12. **Question bank write access** is at Org scope. An author with a Run-only
-    grant cannot make a bank. Options: grant `qb.write` at Org scope to such
-    authors, or let any `author` in the Org write banks (an ABAC condition).
-13. **Forum read** by `run_auditor`s on `open` Runs.
-14. **Minors** finish on-boarding but cannot enrol until the guardian model
-    exists.
+    `scheduled`, `enrolling` or `running`, while the window is open. _Decided._
+12. **Question bank write access.** _Decided._ Course-scoped. An `author` of any
+    Run in the Course may write that Course's banks. Banks belong to a Course
+    (`question_bank.course_id`), not an Org, and their endpoints are under
+    `/courses/{course}/question-banks`. The rule is a condition on the check,
+    not a derived grant _(assumed)_.
+13. **Forum read** by `run_auditor`s on `open` Runs. _Decided._ Out of scope: the
+    forum is a separate service.
+14. **Minors.** _Decided._ Minor management is future work (guardian model in
+    [future.md](future.md)). Until then a minor finishes on-boarding but
+    cannot enrol.
 15. **Forge access** by the worker to private repositories: a deploy key, a
     forge app, or the author's token.

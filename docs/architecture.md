@@ -35,8 +35,8 @@ Anything not listed is denied.
 | WWW           | Cloudflare    | HTTPS 443         | WAF, CDN cache                               |
 | Cloudflare    | Reverse proxy | HTTPS 443         | Cloudflare only _(proposed enforcement)_     |
 | Cloudflare    | Storage (public prefix) | HTTPS 443 | CNAME, authenticated origin. Reads only `public/runs/<run_id>/<rev_no>/` _(proposed)_ |
-| WWW           | Storage (quarantine) | HTTPS 443 | Signed URL upload of a course ZIP. Write only, short-lived _(proposed)_ |
-| Worker        | Storage       | HTTPS 443         | IAM role. Extracts quarantine ZIPs, builds the public copy _(proposed)_ |
+| API server    | Storage (uploads bucket) | HTTPS 443 | Receives a course ZIP in parts from the client and writes it to S3. Clients have no write access to S3 _(proposed)_ |
+| Worker        | Storage       | HTTPS 443         | IAM role. Extracts ZIPs from the uploads bucket, builds the public copy _(proposed)_ |
 | Reverse proxy | API server    | HTTP              | Private network                              |
 | API server    | DB server     | DB port           | Private network                              |
 | Cloudflare    | Storage (S3, ap-south-1) | HTTPS 443 | Logpush of edge logs _(proposed)_       |
@@ -139,8 +139,9 @@ Items 7 and 8 are one-time configuration at provisioning. Do them early.
 ## Open questions
 
 - Storage provider: S3 in ap-south-1, per the frozen edge decision. R2 is out.
-- Uploads: a signed URL into a private quarantine prefix. A worker, never the
-  API server, validates and extracts the ZIP. Decided in review 2026-12-09.
+- Uploads: through the API, in parts split by the client, into a dedicated
+  `uploads` bucket. Clients never write to S3. A worker, never the API server,
+  validates and extracts the ZIP. Decided in review 2026-12-10.
 - Which reverse proxy: nginx or Caddy?
 - What outbound access do the servers need?
 - Where are secrets and logs kept?

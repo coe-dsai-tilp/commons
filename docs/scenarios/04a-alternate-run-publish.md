@@ -22,8 +22,8 @@ proposed defaults, not decisions.
 
 1. The author creates a Run (a draft) under a course name. The name only
    groups Runs.
-2. The author uploads a course-content ZIP, by signed URL, into a private
-   quarantine prefix in S3 (ap-south-1).
+2. The author uploads a course-content ZIP through the API, in parts, into a
+   private `uploads` bucket in S3 (ap-south-1).
 3. A worker validates and extracts the ZIP into `runs/<run_id>/<rev_no>/`.
    Folder paths become keys. Each file is an Item. _(assumed: validation
    rules below)_

@@ -59,6 +59,7 @@ erDiagram
     FORUM_POST ||--o{ REPORT : "reported in"
     USER ||--o{ FORUM_POST : writes
     USER ||--o{ AUDIT_EVENT : "acts in"
+    RUN ||--o{ JOB : "built by"
 ```
 
 Reading it: an Org floats a **Course**, which is an identity. Its current Runs
@@ -103,6 +104,8 @@ in any column (decision 3).
 | `valid_from`, `valid_to` | timestamptz | `valid_to` null means open-ended                |
 
 Authorisation checks read this table only. Roles are not stored on User.
+
+Granting is qualified per role: a holder may grant a role only if they hold `role.grant:<role>` for it (for example `role.grant:author`), and only within their own scope.
 
 API payload for POST and QUERY (note 5):
 
@@ -150,7 +153,7 @@ Rules:
   An author with a grant on Run T1 of Course C cannot write to T2, to C, or to
   another Org's Run. Creating a Run in C needs `run.create` at Course or Org
   scope. Creating a Course needs `course.create` at Org scope. Handing out
-  grants needs `role.grant` at the same or a higher scope.
+  grants needs `role.grant:<role>` at the same or a higher scope.
 
 **Roles (exhaustive for now).** Permissions are indicative.
 
@@ -158,13 +161,13 @@ Rules:
 |------|-------|-------------|
 | `run_auditor` | platform (default) | `content.read` and `preview.read`, read-only, within what the Run's access mode allows. Granted to every User at on-boarding. Academic sense: someone who audits a course without credit. No attempts, posts or certificates |
 | `learner` | run | `content.read`, `attempt.create`, `post.create`, `certificate.read_own`. A stored grant, created on enrolment and ended on withdrawal |
-| `author` | run, course, org | `run.create` (course or org scope), `run.write`, `revision.append`, `qb.write`, `run.submit` |
-| `course_moderator` | run, course, org | `run.approve`, `run.reject`, `role.grant` for `author` and `learner` within the scope (confirmed) |
+| `author` | run, course, org | `run.create` (course or org scope), `run.write`, `revision.append`, `qb.write`, `run.submit`, `course.update` _(assumed: course scope)_ |
+| `course_moderator` | run, course, org | `run.approve`, `run.reject`, `role.grant:author` and `role.grant:learner` within the scope (confirmed), `role.read` _(assumed)_ |
 | `forum_moderator` | run, course, org | `post.moderate`, `report.handle` |
-| `org_admin` | org | `course.create`, `role.grant` (any Org role), `run.takedown`, `run.restore`, `org.update` |
-| `platform_admin` | platform | `setting.update`, `role.update`, `run.takedown` anywhere, `user.suspend`, `user.correct_identity` (audited, with a reason) |
+| `org_admin` | org | `course.create`, `role.grant:<role>` (any Org role), `run.takedown`, `run.restore`, `org.update`, `user.read` _(assumed)_, `role.read` _(assumed)_, `course.update` _(assumed)_ |
+| `platform_admin` | platform | `setting.update`, `role.update`, `run.takedown` anywhere, `user.suspend`, `user.correct_identity` (audited, with a reason), `user.read` _(assumed)_, `role.read` _(assumed)_, `role.grant:org_admin` _(assumed)_, `role.grant:platform_admin` _(assumed)_ |
 | `log_auditor` | platform, org, run | `audit.read` (read-only). Needed for CERT-In log duty. Renamed from `auditor` to avoid confusion with `run_auditor` _(assumed)_ |
-| `privacy_officer` | platform | `consent.read`, `erasure.process`, `incident.manage` (DPDP workflows) |
+| `privacy_officer` | platform | `consent.read`, `erasure.process`, `incident.manage` (DPDP workflows), `user.read` _(assumed)_ |
 
 Not roles: public certificate verification (unauthenticated, future) and
 machine access for workers and graders (IAM, not application roles). Future:
@@ -329,7 +332,7 @@ this Run's enrolments is missing from the new revision's `item_ids`.
 - Same for question banks: a bank version is immutable. A revision points to a
   newer bank version, and old attempts keep the bank they used.
 
-**Bundle.** A ZIP uploaded by signed URL into a private quarantine prefix. A
+**Bundle.** A ZIP uploaded through the API, in parts, into the dedicated `uploads` bucket. Clients never write to S3. A
 worker, never the API server, validates and extracts it _(assumed)_: path
 traversal, symlinks, size and file-count caps, expansion ratio, malware scan,
 file-type whitelist. Each file is an object at `s3_prefix` plus its path. Folder
@@ -375,7 +378,7 @@ are never in the learner-facing bundle.
 
 | Field          | Type         | Notes                                                      |
 |----------------|--------------|------------------------------------------------------------|
-| `org_id`       | FK Org       |                                                            |
+| `course_id`    | FK Course    | The bank belongs to a Course. A Run may name only banks of its own Course |
 | `name`, `version_no` | text, int | Unique pair                                              |
 | `sha256`       | text         | Hash of the archive                                        |
 | `s3_key`       | text         | Server-only prefix. IAM access for the grading worker only |
@@ -394,6 +397,12 @@ revision names its `question_bank_id`.
 **Authorship and approval.** Write access comes from an `author` grant whose
 scope contains the Run. Approval needs a User with the `course_moderator` role
 who is a member of the Run's Org (`run.org_id`).
+
+**Question-bank write access is Course-scoped.** `qb.write` on a bank passes for
+a User who holds `author` on any Run of the bank's Course, or `author` at
+Course or Org scope. This is one stated exception to the downward-only scope
+rule, and it is a condition on the check, not a stored grant. Reading bank
+metadata needs `qb.write` or `run.write` in the Course.
 
 **Scope.** Quizzes are not in scope now, only the question bank (QB) and its
 samplers. The quiz descriptor, `attempt` and grading are kept as the intended
@@ -438,6 +447,10 @@ The legal name comes from the locked User record.
 
 ### forum_post
 
+> **Out of scope (2026-12-10).** The forum is a separate service. `forum_post`,
+> `report`, the `forum_moderator` role and the `post.*` and `report.*`
+> permissions are kept here only as the intended shape for that service.
+
 New in v2 (closes a v1 gap). Needed by scenario 07 and the IT Rules workflow.
 
 | Field          | Type        | Notes                                                      |
@@ -465,6 +478,50 @@ AuditEvent. A separate grievance entity under the IT Rules is still open.
 | `resolution`   | text, null  | Required to close                                          |
 | `due_at`       | timestamptz, null | Deadline from the IT Rules. To confirm               |
 
+### job
+
+Status of asynchronous work: revision builds, question-bank builds, takedown
+and public-copy purges, system moves. Work is dispatched through an SQS queue
+(message `{job_id}` only); this row is the source of truth for status. Not
+append-only. Rows are deleted after 30 days _(assumed)_.
+
+| Field        | Type          | Notes                                                  |
+|--------------|---------------|--------------------------------------------------------|
+| `id`         | uuid          |                                                        |
+| `kind`       | text          | `revision.build`, `qb.build`, `run.purge`, `run.rebuild_public`, `system.identity_lock` |
+| `status`     | text          | `queued`, `processing`, `succeeded`, `failed`          |
+| `created_by` | FK User, null | Null for system jobs                                   |
+| `run_id`     | FK Run, null  | Null for question-bank and system jobs                 |
+| `course_id`  | FK Course, null | Set for question-bank jobs                           |
+| `upload_id`  | FK upload, null | Unique, so an upload is used once                    |
+| `result`     | jsonb, null   | For example `{"rev_no": 4}`                            |
+| `problem`    | jsonb, null   | RFC 9457 problem details on failure                    |
+| `warnings`   | jsonb         | Non-blocking findings, such as WCAG                    |
+| `attempts`   | int           | Times a worker received the message                    |
+| `created_at`, `started_at`, `finished_at` | timestamptz | `started_at` and `finished_at` null until reached |
+
+### upload
+
+An upload through the API, split into parts by the client. The API holds the
+S3 multipart upload; clients have no write access to S3.
+
+| Field          | Type          | Notes                                                |
+|----------------|---------------|------------------------------------------------------|
+| `id`           | uuid          |                                                      |
+| `created_by`   | FK User       |                                                      |
+| `run_id`       | FK Run, null  | Null for question-bank uploads                       |
+| `course_id`    | FK Course, null | Set for question-bank uploads                      |
+| `s3_key`       | text          | Object in the `uploads` bucket                       |
+| `s3_upload_id` | text          | S3 multipart upload id                               |
+| `size_bytes`, `sha256` | int, text | Declared by the client. The worker verifies the whole file |
+| `part_size`, `parts_total` | int | Taken from the platform settings at creation   |
+| `status`       | text          | `open`, `complete`, `aborted`, `expired`             |
+| `expires_at`   | timestamptz   | `created_at` plus `upload_expiry`                    |
+
+Received parts are read from S3 (`ListParts`), not stored. Rows are deleted
+after 30 days _(assumed)_. Limits are platform settings: `upload_max_bytes`,
+`upload_part_size`, `upload_expiry`.
+
 ### AuditEvent (append-only)
 
 | Field          | Type        | Notes                                                     |
@@ -476,6 +533,10 @@ AuditEvent. A separate grievance entity under the IT Rules is still open.
 | `client_ip`    | inet        | Real client IP read from the trusted edge header (decision 8) |
 | `request_id`   | text        | Ties to origin and edge logs                              |
 | `detail`       | jsonb       | No secrets and no unnecessary personal data               |
+| `org_id`       | FK Org, null | Set at INSERT from the event's target                    |
+| `run_id`       | FK Run, null | Set at INSERT from the event's target                    |
+
+`org_id` and `run_id` are set from the event's target and never updated. Platform-level events (for example `setting.update`) leave both null, and only platform-scope `log_auditor`s see them.
 
 ### platform_setting
 
@@ -483,7 +544,7 @@ Platform-admin settings that we expect to change, held as data.
 
 | Field          | Type        | Notes                                                      |
 |----------------|-------------|------------------------------------------------------------|
-| `key`          | text, unique| For example `item_id_format`, `email_pattern`              |
+| `key`          | text, unique| For example `item_id_format`, `email_pattern`, `onboarding_window`, `upload_max_bytes`, `upload_part_size`, `upload_expiry` |
 | `value`        | jsonb       | For example `{"widths": [3, 3, 2], "radix": 16}`. `email_pattern` is one platform-wide pattern. For a few Orgs, join their patterns with `|` |
 | `updated_by`   | FK User     | A platform admin                                           |
 
@@ -665,6 +726,7 @@ Carried over from v1.
 - **Sampler retention:** never. Third-party plug-in path for older samplers.
 - **Quiz:** not in scope now. Only the question bank.
 - **Role list:** see Role.
+- **Setting `onboarding_window`:** ISO 8601 duration, default `P7D`. Applies to Users who first log in after a change.
 
 - **Learner grant:** stored. On-boarding default is `run_auditor`.
 - **`course_moderator` grants `author`:** confirmed.
@@ -674,8 +736,20 @@ Carried over from v1.
 - **Default `run_auditor` grant:** platform-wide.
 - **Access after close:** the access mode stays in force when a Run is `closed`
   or `archived`. Some Runs can be read-only always, with no timed completion.
+- **Jobs and uploads:** a `job` table and an SQS queue (with a dead-letter
+  queue) for dispatch. Uploads go to a dedicated S3 bucket in the IaC.
+- **Uploads:** go through the API in client-split parts. Clients have read-only
+  access to S3. This needs an `upload` table. Size cap, part size and expiry
+  are platform settings.
+- **Question-bank write access:** Course-scoped. An author of any Run in the
+  Course gets `qb.write` on that Course's banks. Banks belong to a Course, not
+  an Org.
+- **Suspended Runs:** the status to restore is kept in `run.meta.suspended_from`,
+  not a column.
 - **Run access:** `access_mode` open, preview or closed, with audience `all` or
   `run_auditor`, and teasers always shown.
+- **AuditEvent scope:** nullable `org_id` and `run_id`, set at write time, so scoped `log_auditor` grants can filter.
+- **Role permissions added:** `user.read`, `role.read`, `course.update`, and `role.grant:<role>` per role.
 
 ## Open questions
 
