@@ -192,7 +192,7 @@ def build_schemas():
     s["RunKey"] = {"description": "A Run UUID or short form `ccc-rrr`.",
                    "anyOf": [S("Uuid"), S("RunShort")]}
     s["SettingKey"] = {"type": "string", "pattern": NAME_RE,
-                       "description": "A platform setting key. Known keys: `item_id_format`, `email_pattern`, `onboarding_window`, `upload_max_bytes`, `upload_part_size`, `upload_expiry`, `consent_notices`.",
+                       "description": "A platform setting key. Known keys: `item_id_format`, `email_pattern`, `onboarding_window`, `upload_max_bytes`, `upload_part_size`, `upload_expiry`, `consent_notices`, `repo_ssh_url_base`.",
                        "examples": ["upload_part_size"]}
 
     # Enums -----------------------------------------------------------------
@@ -413,6 +413,7 @@ def build_schemas():
             {"if": kind_is("key", "upload_max_bytes"), "then": {"properties": {"value": {"type": "integer", "format": "int64", "minimum": 1}}}},
             {"if": kind_is("key", "upload_part_size"), "then": {"properties": {"value": {"type": "integer", "format": "int32", "minimum": 5242880}}}},
             {"if": kind_is("key", "upload_expiry"), "then": {"properties": {"value": S("Duration")}}},
+            {"if": kind_is("key", "repo_ssh_url_base"), "then": {"properties": {"value": {"type": "string", "format": "uri", "pattern": "^ssh://.*[^/]$"}}}},
             {"if": kind_is("key", "consent_notices"), "then": {"properties": {"value": {"type": "array", "items": S("ConsentNotice")}}}},
         ])
 
@@ -454,7 +455,8 @@ def build_schemas():
             "meta": {"allOf": [S("Meta")], "description": "`meta.suspended_from` keeps the status to restore."},
             "approved_by": {"anyOf": [S("UserRef"), {"type": "null"}]},
             "approved_at": S("TimestampOrNull"),
-            "job": {"allOf": [S("JobRef")], "description": "Only on the `200` of `suspend`, `restore`, and a `PATCH` that changes access."},
+            "repo_ssh_url": {"type": "string", "format": "uri", "readOnly": True, "description": "Only for callers with `run.write`. The setting `repo_ssh_url_base`, then `/<org_id>-<ccc>/<rrr>.git`."},
+            "job": {"allOf": [S("JobRef")], "description": "Only on the `201` of Run creation and the `200` of `suspend`, `restore`, and a `PATCH` that changes access."},
         }}],
     }
     s["RunWithJob"] = {"description": "A Run with the Job the action started.",

@@ -659,6 +659,7 @@ is the Run without `certificate_rules`, `meta`, `approved_by` and
   "public_base": "https://<cdn-host>/public/runs/…/3/",
   "certificate_rules": {"...": "..."},
   "meta": {},
+  "repo_ssh_url": "ssh://git@<forge-host>:2222/<org_id>-a3f/0b2.git",
   "approved_by": {"id": "…"},
   "approved_at": "2026-12-12T16:40:00+05:30"
 }
@@ -668,7 +669,10 @@ is the Run without `certificate_rules`, `meta`, `approved_by` and
 `current_rev` is `null` for a `draft` with no revision yet. Dates may be
 `null` while the Run is `draft`. `certificate_rules`, `meta`, `approved_by` and
 `approved_at` are shown only to callers with `run.write` or `run.approve`
-_(assumed)_. Returned with an `ETag`. When an action also started a Job, the
+_(assumed)_. `repo_ssh_url` is read-only and shown only to callers with
+`run.write` _(assumed)_. It is not stored: it is the platform setting
+`repo_ssh_url_base`, then `/<org_id>-<ccc>/<rrr>.git`. The repository exists
+once the `repo.create` Job succeeds. Returned with an `ETag`. When an action also started a Job, the
 response adds `"job": {"id": "…", "href": "/api/v1/jobs/…"}` (section 1,
 status codes).
 
@@ -874,7 +878,7 @@ Jobs are polled at their `Location` (webhooks are future, section 6).
 | `kind` | Started by | `result` on success |
 |--------|------------|---------------------|
 | `revision.build` | `POST /runs/{run}/revisions` (`bundle`, `forge`) | `{"rev_no": 4}` |
-| `repo.create` | `POST /courses/{course}/runs` | none _(assumed)_ |
+| `repo.create` | `POST /courses/{course}/runs` (the `201` carries `job`) | none _(assumed)_ |
 | `repo.sync_access` | Grant, Run status or User status changes (see Forge) | none _(assumed)_ |
 | `qb.build` | `POST /courses/{course}/question-banks/{name}/versions` | `{"question_bank_id": "…", "version_no": 2}` |
 | `run.purge` | `POST /runs/{run}/suspend` | `{"purged": true}` |
@@ -1668,7 +1672,7 @@ _(assumed)_.
 
 | Call | Purpose | Permission | Headers |
 |------|---------|------------|---------|
-| `POST /courses/{course}/runs` | Create a `draft` Run. Allocates `code`. Creator gets `author` and `course_moderator` on it. `201` Run | `run.create` | `Idempotency-Key` (optional) |
+| `POST /courses/{course}/runs` | Create a `draft` Run. Allocates `code`. Creator gets `author` and `course_moderator` on it. `201` Run with `job` | `run.create` | `Idempotency-Key` (optional) |
 | `GET /runs/{run}` | The Run | Visible Runs | None |
 | `PATCH /runs/{run}` | `name`, dates, `capacity`, `certificate_rules`, `meta`, `access_mode`, `access_audience`. `200` Run (with `job` if access changed) | `run.write` | `If-Match` |
 | `POST /runs/{run}/submit` | `draft` to `submitted`. `200` Run | `run.submit` | `Idempotency-Key` (optional) |
@@ -1702,7 +1706,8 @@ means empty. A Run id or `ccc-rrr` means a copy of that Run's repository, and
 the caller needs `repo.read` on it, else `403 forbidden` _(assumed)_. A Job
 `repo.create` does the work.
 
-It returns `201` with the Run (`Location` `/runs/{short}`), `status` `draft`
+It returns `201` with the Run (`Location` `/runs/{short}`), a `job` member for
+`repo.create`, `status` `draft`
 and `current_rev` `null`. Absent fields default to `null`, and `access_mode`
 defaults to `closed` _(assumed)_.
 
@@ -1950,17 +1955,18 @@ proposed, for review.
 15. **Forge access.** _Decided._ A non-admin bot owns one organisation per
     Course, and an admin bot handles suspension and erasure. External git is SSH
     only. See Forge, under flow 2.
-16. **Catalogue.** _Proposed, for review._ `GET /courses` lists the visible
+16. **Catalogue.** _Proposed, not confirmed (assumed)._ `GET /courses` lists the visible
     Courses that have a current Run, each with its current Runs, for anyone.
     `POST /courses/search` filters by `org`, `q` (title and summary),
     `run_status` and Run date ranges, and sorts by `title`, `created_at` or
     `starts_at`. `GET /courses?org=&q=` is its bot subset. `GET /orgs` lists
     the Orgs. All are public (section 5.3).
-17. **A Job on a `200`.** _Proposed, for review._ `suspend`, `restore`, and a
+17. **A Job on a `200` or `201`.** _Proposed, not confirmed (assumed)._ Run creation (`201`,
+    decided), `suspend`, `restore`, and a
     `PATCH /runs/{run}` that changes `access_mode` or `access_audience`,
     return `200` with the Run plus a `job` member `{id, href}`. It is the one
     case where a Job appears outside a `202` (section 1, status codes).
-18. **Reads by permission.** _Proposed, for review._ A new permission
+18. **Reads by permission.** _Proposed, not confirmed (assumed)._ A new permission
     `content.read_enrolled`, held only by `learner`. The flow 3 table now
     tests permissions only: `content.read_enrolled` for enrolled reads,
     `content.read` for `open` Runs with audience `run_auditor`, and
@@ -1974,15 +1980,15 @@ proposed, for review.
     `HttpOnly` cookie. The reverse proxy then checks each file with the API
     and streams it from private S3, so no S3 URL reaches the client (flow 3).
     Decision 8 stands.
-20. **Minors at enrolment.** _Proposed, for review._ Enrolment refuses a minor
+20. **Minors at enrolment.** _Proposed, not confirmed (assumed)._ Enrolment refuses a minor
     with `403 minor-enrolment-blocked` (decision 14). The same check applies
     to a `learner` grant through `POST /role-grants`.
-21. **Learner grants and Enrolments.** _Proposed, for review._ A `learner`
+21. **Learner grants and Enrolments.** _Proposed, not confirmed (assumed)._ A `learner`
     grant through `POST /role-grants` creates the Enrolment with `source`
     `admin`, bypasses the window and `capacity`, and is audited. A
     `withdrawn` or `removed` User may enrol again: the same row is
     reactivated, and the call returns `200`. A first enrolment returns `201`.
-22. **Permission gaps.** _Proposed, for review._ `platform_admin` gets
+22. **Permission gaps.** _Proposed, not confirmed (assumed)._ `platform_admin` gets
     `run.restore` (it had `run.takedown` only). `GET /jobs/{id}` for a
     `qb.build` Job passes for its creator or `qb.write` on its Course. New
     calls `POST /roles` (needs `role.update`) and `GET /role-grants/{id}`.

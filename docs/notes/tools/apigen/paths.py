@@ -128,6 +128,7 @@ def op(method, path, oid, tag, summary, perm, description, *, auth="user", onb=T
     if auth != "none":
         add(401, "unauthenticated")
         add(403, "user-suspended")
+        add(410, "user-erased")
         if onb:
             add(403, "onboarding-required")
         if forb:
@@ -435,7 +436,8 @@ def build_paths():
            "name": "Jan 2027 batch", "starts_at": "2027-01-10T09:00:00+05:30", "ends_at": "2027-04-10T23:59:00+05:30",
            "enrol_opens_at": "2026-12-15T09:00:00+05:30", "enrol_closes_at": "2027-01-20T23:59:00+05:30",
            "capacity": None, "access_mode": "closed", "access_audience": None, "certificate_rules": None, "meta": {}, "fork_of": None})}),
-       responses={"201": ok(201, "The `draft` Run.", S("Run"), draft, headers=["Location", "ETag"])})
+       responses={"201": ok(201, "The `draft` Run, with the Job `repo.create`.", S("RunWithJob"),
+                            dict(draft, job=jobref("repo.create")), headers=["Location", "ETag"])})
     op("GET", "/runs/{run}", "getRun", "Runs", "Read a Run",
        "Visible Runs",
        "The Run. A `draft`, `submitted` or `suspended` Run is `404` to everyone without `run.write`, `run.approve` or `run.takedown` on it. "

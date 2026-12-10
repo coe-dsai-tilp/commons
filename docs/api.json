@@ -181,6 +181,10 @@
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
           },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests",
             "description": "Too many requests. Problem types: `rate-limited`."
@@ -269,6 +273,10 @@
           "409": {
             "$ref": "#/components/responses/IdentityConflict",
             "description": "Conflict. Problem types: `identity-locked`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "412": {
             "$ref": "#/components/responses/PreconditionFailed",
@@ -389,6 +397,10 @@
             "$ref": "#/components/responses/IdentityConflict",
             "description": "Conflict. Problem types: `idempotency-in-progress`, `identity-locked`."
           },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
+          },
           "415": {
             "$ref": "#/components/responses/UnsupportedMediaType",
             "description": "Unsupported media type. Problem types: `unsupported-media-type`."
@@ -496,6 +508,10 @@
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
           },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
+          },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent",
             "description": "Unprocessable content. Problem types: `validation`."
@@ -598,6 +614,10 @@
             "$ref": "#/components/responses/Conflict",
             "description": "Conflict. Problem types: `idempotency-in-progress`."
           },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
+          },
           "415": {
             "$ref": "#/components/responses/UnsupportedMediaType",
             "description": "Unsupported media type. Problem types: `unsupported-media-type`."
@@ -686,6 +706,10 @@
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
           },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
+          },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent",
             "description": "Unprocessable content. Problem types: `validation`."
@@ -753,6 +777,10 @@
           "409": {
             "$ref": "#/components/responses/Conflict",
             "description": "Conflict. Problem types: `idempotency-in-progress`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent",
@@ -854,6 +882,10 @@
             "$ref": "#/components/responses/Conflict",
             "description": "Conflict. Problem types: `idempotency-in-progress`."
           },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
+          },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent",
             "description": "Unprocessable content. Problem types: `idempotency-key-reuse`."
@@ -920,6 +952,10 @@
           "404": {
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests",
@@ -1030,9 +1066,7 @@
                             "id": null,
                             "short": null
                           },
-                          "granted_by": {
-                            "id": "6f1c2b7e-4a9d-4c51-8e3f-1b2a3c4d5e6f"
-                          },
+                          "granted_by": null,
                           "valid_from": "2026-12-09T10:58:00+05:30",
                           "valid_to": null,
                           "created_at": "2026-12-09T10:58:00+05:30"
@@ -1215,9 +1249,7 @@
                             "id": null,
                             "short": null
                           },
-                          "granted_by": {
-                            "id": "6f1c2b7e-4a9d-4c51-8e3f-1b2a3c4d5e6f"
-                          },
+                          "granted_by": null,
                           "valid_from": "2026-12-09T10:58:00+05:30",
                           "valid_to": null,
                           "created_at": "2026-12-09T10:58:00+05:30"
@@ -1402,9 +1434,7 @@
                             "id": null,
                             "short": null
                           },
-                          "granted_by": {
-                            "id": "6f1c2b7e-4a9d-4c51-8e3f-1b2a3c4d5e6f"
-                          },
+                          "granted_by": null,
                           "valid_from": "2026-12-09T10:58:00+05:30",
                           "valid_to": null,
                           "created_at": "2026-12-09T10:58:00+05:30"
@@ -1465,6 +1495,10 @@
           "409": {
             "$ref": "#/components/responses/Conflict",
             "description": "Conflict. Problem types: `idempotency-in-progress`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "415": {
             "$ref": "#/components/responses/UnsupportedMediaType",
@@ -1613,6 +1647,10 @@
             "$ref": "#/components/responses/EnrolmentConflict",
             "description": "Conflict. Problem types: `idempotency-in-progress`, `already-enrolled`."
           },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
+          },
           "415": {
             "$ref": "#/components/responses/UnsupportedMediaType",
             "description": "Unsupported media type. Problem types: `unsupported-media-type`."
@@ -1720,6 +1758,10 @@
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
           },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
+          },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent",
             "description": "Unprocessable content. Problem types: `validation`."
@@ -1786,6 +1828,10 @@
           "404": {
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests",
@@ -1899,6 +1945,10 @@
           "404": {
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "415": {
             "$ref": "#/components/responses/UnsupportedMediaType",
@@ -2020,6 +2070,10 @@
             "$ref": "#/components/responses/InvalidTransition",
             "description": "Conflict. Problem types: `idempotency-in-progress`, `invalid-transition`."
           },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
+          },
           "415": {
             "$ref": "#/components/responses/UnsupportedMediaType",
             "description": "Unsupported media type. Problem types: `unsupported-media-type`."
@@ -2104,6 +2158,10 @@
           "404": {
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests",
@@ -2209,6 +2267,10 @@
             "$ref": "#/components/responses/Conflict",
             "description": "Conflict. Problem types: `idempotency-in-progress`."
           },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
+          },
           "415": {
             "$ref": "#/components/responses/UnsupportedMediaType",
             "description": "Unsupported media type. Problem types: `unsupported-media-type`."
@@ -2282,6 +2344,10 @@
           "404": {
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests",
@@ -2371,6 +2437,10 @@
           "404": {
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "412": {
             "$ref": "#/components/responses/PreconditionFailed",
@@ -2469,6 +2539,10 @@
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
           },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
+          },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent",
             "description": "Unprocessable content. Problem types: `validation`."
@@ -2547,6 +2621,10 @@
           "404": {
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests",
@@ -2648,6 +2726,10 @@
           "404": {
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "412": {
             "$ref": "#/components/responses/PreconditionFailed",
@@ -2784,6 +2866,10 @@
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
           },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
+          },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent",
             "description": "Unprocessable content. Problem types: `validation`."
@@ -2904,6 +2990,10 @@
           "409": {
             "$ref": "#/components/responses/Conflict",
             "description": "Conflict. Problem types: `idempotency-in-progress`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "415": {
             "$ref": "#/components/responses/UnsupportedMediaType",
@@ -3034,6 +3124,10 @@
           "404": {
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent",
@@ -3197,6 +3291,10 @@
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
           },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
+          },
           "415": {
             "$ref": "#/components/responses/UnsupportedMediaType",
             "description": "Unsupported media type. Problem types: `unsupported-media-type`."
@@ -3279,6 +3377,10 @@
           "404": {
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests",
@@ -3415,6 +3517,10 @@
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
           },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
+          },
           "412": {
             "$ref": "#/components/responses/PreconditionFailed",
             "description": "Precondition failed. Problem types: `precondition-failed`."
@@ -3518,6 +3624,7 @@
                             "pass_mark": 60
                           },
                           "meta": {},
+                          "repo_ssh_url": "ssh://git@forge.commons.example:2222/5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b-a3f/0b2.git",
                           "approved_by": {
                             "id": "0c9d4e1f-7a2b-4c3d-9e8f-5a6b7c8d9e01"
                           },
@@ -3544,6 +3651,10 @@
           "404": {
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent",
@@ -3613,7 +3724,7 @@
         },
         "responses": {
           "201": {
-            "description": "The `draft` Run.",
+            "description": "The `draft` Run, with the Job `repo.create`.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/XRequestId"
@@ -3628,11 +3739,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Run"
+                  "$ref": "#/components/schemas/RunWithJob"
                 },
                 "examples": {
                   "example": {
-                    "summary": "The `draft` Run.",
+                    "summary": "The `draft` Run, with the Job `repo.create`.",
                     "dataValue": {
                       "id": "2e7b9c4d-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
                       "code": "0b2",
@@ -3659,10 +3770,15 @@
                       "public_base": null,
                       "certificate_rules": null,
                       "meta": {},
+                      "repo_ssh_url": "ssh://git@forge.commons.example:2222/5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b-a3f/0b2.git",
                       "approved_by": null,
                       "approved_at": null,
                       "created_at": "2026-12-09T15:15:00+05:30",
-                      "updated_at": "2026-12-09T15:15:00+05:30"
+                      "updated_at": "2026-12-09T15:15:00+05:30",
+                      "job": {
+                        "id": "24c91682-b0a6-4949-a5ca-a0e1a8d777b9",
+                        "href": "/api/v1/jobs/24c91682-b0a6-4949-a5ca-a0e1a8d777b9"
+                      }
                     }
                   }
                 }
@@ -3688,6 +3804,10 @@
           "409": {
             "$ref": "#/components/responses/Conflict",
             "description": "Conflict. Problem types: `idempotency-in-progress`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "415": {
             "$ref": "#/components/responses/UnsupportedMediaType",
@@ -3766,6 +3886,10 @@
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
           },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests",
             "description": "Too many requests. Problem types: `rate-limited`."
@@ -3840,6 +3964,10 @@
           "404": {
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests",
@@ -3942,6 +4070,7 @@
                         "pass_mark": 60
                       },
                       "meta": {},
+                      "repo_ssh_url": "ssh://git@forge.commons.example:2222/5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b-a3f/0b2.git",
                       "approved_by": {
                         "id": "0c9d4e1f-7a2b-4c3d-9e8f-5a6b7c8d9e01"
                       },
@@ -3973,6 +4102,10 @@
           "404": {
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "412": {
             "$ref": "#/components/responses/PreconditionFailed",
@@ -4072,6 +4205,7 @@
                         "pass_mark": 60
                       },
                       "meta": {},
+                      "repo_ssh_url": "ssh://git@forge.commons.example:2222/5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b-a3f/0b2.git",
                       "approved_by": {
                         "id": "0c9d4e1f-7a2b-4c3d-9e8f-5a6b7c8d9e01"
                       },
@@ -4103,6 +4237,10 @@
           "409": {
             "$ref": "#/components/responses/InvalidTransition",
             "description": "Conflict. Problem types: `idempotency-in-progress`, `invalid-transition`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent",
@@ -4190,6 +4328,7 @@
                         "pass_mark": 60
                       },
                       "meta": {},
+                      "repo_ssh_url": "ssh://git@forge.commons.example:2222/5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b-a3f/0b2.git",
                       "approved_by": {
                         "id": "0c9d4e1f-7a2b-4c3d-9e8f-5a6b7c8d9e01"
                       },
@@ -4221,6 +4360,10 @@
           "409": {
             "$ref": "#/components/responses/InvalidTransition",
             "description": "Conflict. Problem types: `idempotency-in-progress`, `invalid-transition`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent",
@@ -4326,6 +4469,7 @@
                         "pass_mark": 60
                       },
                       "meta": {},
+                      "repo_ssh_url": "ssh://git@forge.commons.example:2222/5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b-a3f/0b2.git",
                       "approved_by": {
                         "id": "0c9d4e1f-7a2b-4c3d-9e8f-5a6b7c8d9e01"
                       },
@@ -4357,6 +4501,10 @@
           "409": {
             "$ref": "#/components/responses/InvalidTransition",
             "description": "Conflict. Problem types: `idempotency-in-progress`, `invalid-transition`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "415": {
             "$ref": "#/components/responses/UnsupportedMediaType",
@@ -4448,6 +4596,7 @@
                         "pass_mark": 60
                       },
                       "meta": {},
+                      "repo_ssh_url": "ssh://git@forge.commons.example:2222/5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b-a3f/0b2.git",
                       "approved_by": {
                         "id": "0c9d4e1f-7a2b-4c3d-9e8f-5a6b7c8d9e01"
                       },
@@ -4479,6 +4628,10 @@
           "409": {
             "$ref": "#/components/responses/InvalidTransition",
             "description": "Conflict. Problem types: `idempotency-in-progress`, `invalid-transition`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent",
@@ -4586,6 +4739,7 @@
                       "meta": {
                         "suspended_from": "enrolling"
                       },
+                      "repo_ssh_url": "ssh://git@forge.commons.example:2222/5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b-a3f/0b2.git",
                       "approved_by": {
                         "id": "0c9d4e1f-7a2b-4c3d-9e8f-5a6b7c8d9e01"
                       },
@@ -4621,6 +4775,10 @@
           "409": {
             "$ref": "#/components/responses/InvalidTransition",
             "description": "Conflict. Problem types: `idempotency-in-progress`, `invalid-transition`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "415": {
             "$ref": "#/components/responses/UnsupportedMediaType",
@@ -4730,6 +4888,7 @@
                         "pass_mark": 60
                       },
                       "meta": {},
+                      "repo_ssh_url": "ssh://git@forge.commons.example:2222/5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b-a3f/0b2.git",
                       "approved_by": {
                         "id": "0c9d4e1f-7a2b-4c3d-9e8f-5a6b7c8d9e01"
                       },
@@ -4765,6 +4924,10 @@
           "409": {
             "$ref": "#/components/responses/InvalidTransition",
             "description": "Conflict. Problem types: `idempotency-in-progress`, `invalid-transition`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "415": {
             "$ref": "#/components/responses/UnsupportedMediaType",
@@ -4893,6 +5056,10 @@
             "$ref": "#/components/responses/Conflict",
             "description": "Conflict. Problem types: `idempotency-in-progress`."
           },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
+          },
           "413": {
             "$ref": "#/components/responses/ContentTooLarge",
             "description": "Content too large. Problem types: `upload-too-large`."
@@ -4993,6 +5160,10 @@
             "$ref": "#/components/responses/UploadConflict",
             "description": "Conflict. Problem types: `upload-closed`."
           },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
+          },
           "413": {
             "$ref": "#/components/responses/ContentTooLarge",
             "description": "Content too large. Problem types: `upload-too-large`."
@@ -5068,6 +5239,10 @@
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
           },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests",
             "description": "Too many requests. Problem types: `rate-limited`."
@@ -5112,6 +5287,10 @@
           "409": {
             "$ref": "#/components/responses/UploadConflict",
             "description": "Conflict. Problem types: `upload-unusable`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests",
@@ -5451,6 +5630,10 @@
             "$ref": "#/components/responses/UploadConflict",
             "description": "Conflict. Problem types: `idempotency-in-progress`, `upload-incomplete`, `upload-closed`."
           },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
+          },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent",
             "description": "Unprocessable content. Problem types: `idempotency-key-reuse`."
@@ -5653,6 +5836,10 @@
             "$ref": "#/components/responses/UploadConflict",
             "description": "Conflict. Problem types: `idempotency-in-progress`, `upload-incomplete`, `upload-closed`, `upload-unusable`."
           },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
+          },
           "415": {
             "$ref": "#/components/responses/UnsupportedMediaType",
             "description": "Unsupported media type. Problem types: `unsupported-media-type`."
@@ -5757,6 +5944,10 @@
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
           },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
+          },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent",
             "description": "Unprocessable content. Problem types: `validation`."
@@ -5832,6 +6023,10 @@
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
           },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
+          },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent",
             "description": "Unprocessable content. Problem types: `validation`."
@@ -5905,6 +6100,10 @@
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
           },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests",
             "description": "Too many requests. Problem types: `rate-limited`."
@@ -5976,6 +6175,10 @@
           "404": {
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests",
@@ -6099,6 +6302,10 @@
           "409": {
             "$ref": "#/components/responses/Conflict",
             "description": "Conflict. Problem types: `idempotency-in-progress`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "413": {
             "$ref": "#/components/responses/ContentTooLarge",
@@ -6237,6 +6444,10 @@
             "$ref": "#/components/responses/UploadConflict",
             "description": "Conflict. Problem types: `idempotency-in-progress`, `upload-unusable`, `upload-incomplete`, `upload-closed`."
           },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
+          },
           "415": {
             "$ref": "#/components/responses/UnsupportedMediaType",
             "description": "Unsupported media type. Problem types: `unsupported-media-type`."
@@ -6334,6 +6545,10 @@
           "404": {
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent",
@@ -6438,6 +6653,10 @@
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
           },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
+          },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent",
             "description": "Unprocessable content. Problem types: `validation`."
@@ -6510,6 +6729,10 @@
           "404": {
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests",
@@ -6595,6 +6818,10 @@
           "404": {
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests",
@@ -6686,6 +6913,10 @@
           "404": {
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests",
@@ -6780,6 +7011,10 @@
           "404": {
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent",
@@ -6914,6 +7149,10 @@
             "$ref": "#/components/responses/EnrolmentConflict",
             "description": "Conflict. Problem types: `idempotency-in-progress`, `enrolment-closed`, `run-full`, `already-enrolled`."
           },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
+          },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent",
             "description": "Unprocessable content. Problem types: `idempotency-key-reuse`."
@@ -7012,6 +7251,10 @@
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
           },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
+          },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent",
             "description": "Unprocessable content. Problem types: `validation`."
@@ -7078,6 +7321,10 @@
           "404": {
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests",
@@ -7176,6 +7423,10 @@
             "$ref": "#/components/responses/InvalidTransition",
             "description": "Conflict. Problem types: `idempotency-in-progress`, `invalid-transition`."
           },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
+          },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent",
             "description": "Unprocessable content. Problem types: `idempotency-key-reuse`."
@@ -7263,6 +7514,10 @@
           "404": {
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent",
@@ -7357,6 +7612,10 @@
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
           },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
+          },
           "415": {
             "$ref": "#/components/responses/UnsupportedMediaType",
             "description": "Unsupported media type. Problem types: `unsupported-media-type`."
@@ -7427,6 +7686,10 @@
           "404": {
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests",
@@ -7502,6 +7765,10 @@
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
           },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests",
             "description": "Too many requests. Problem types: `rate-limited`."
@@ -7567,6 +7834,10 @@
           "404": {
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests",
@@ -7660,6 +7931,10 @@
           "404": {
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "412": {
             "$ref": "#/components/responses/PreconditionFailed",
@@ -7806,6 +8081,10 @@
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
           },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
+          },
           "415": {
             "$ref": "#/components/responses/UnsupportedMediaType",
             "description": "Unsupported media type. Problem types: `unsupported-media-type`."
@@ -7926,6 +8205,10 @@
           "404": {
             "$ref": "#/components/responses/NotFound",
             "description": "Not found. Problem types: `not-found`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
           },
           "422": {
             "$ref": "#/components/responses/UnprocessableContent",
@@ -8209,7 +8492,7 @@
       "SettingKey": {
         "type": "string",
         "pattern": "^[a-z][a-z0-9_]*$",
-        "description": "A platform setting key. Known keys: `item_id_format`, `email_pattern`, `onboarding_window`, `upload_max_bytes`, `upload_part_size`, `upload_expiry`, `consent_notices`.",
+        "description": "A platform setting key. Known keys: `item_id_format`, `email_pattern`, `onboarding_window`, `upload_max_bytes`, `upload_part_size`, `upload_expiry`, `consent_notices`, `repo_ssh_url_base`.",
         "examples": [
           "upload_part_size"
         ]
@@ -9523,6 +9806,27 @@
             "if": {
               "properties": {
                 "key": {
+                  "const": "repo_ssh_url_base"
+                }
+              },
+              "required": [
+                "key"
+              ]
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "format": "uri",
+                  "pattern": "^ssh://.*[^/]$"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "key": {
                   "const": "consent_notices"
                 }
               },
@@ -9728,13 +10032,19 @@
               "approved_at": {
                 "$ref": "#/components/schemas/TimestampOrNull"
               },
+              "repo_ssh_url": {
+                "type": "string",
+                "format": "uri",
+                "readOnly": true,
+                "description": "Only for callers with `run.write`. The setting `repo_ssh_url_base`, then `/<org_id>-<ccc>/<rrr>.git`."
+              },
               "job": {
                 "allOf": [
                   {
                     "$ref": "#/components/schemas/JobRef"
                   }
                 ],
-                "description": "Only on the `200` of `suspend`, `restore`, and a `PATCH` that changes access."
+                "description": "Only on the `201` of Run creation and the `200` of `suspend`, `restore`, and a `PATCH` that changes access."
               }
             }
           }
@@ -13151,9 +13461,7 @@
                 "id": null,
                 "short": null
               },
-              "granted_by": {
-                "id": "6f1c2b7e-4a9d-4c51-8e3f-1b2a3c4d5e6f"
-              },
+              "granted_by": null,
               "valid_from": "2026-12-09T10:58:00+05:30",
               "valid_to": null,
               "created_at": "2026-12-09T10:58:00+05:30"
@@ -13221,6 +13529,7 @@
             "pass_mark": 60
           },
           "meta": {},
+          "repo_ssh_url": "ssh://git@forge.commons.example:2222/5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b-a3f/0b2.git",
           "approved_by": {
             "id": "0c9d4e1f-7a2b-4c3d-9e8f-5a6b7c8d9e01"
           },
