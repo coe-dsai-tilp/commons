@@ -58,7 +58,8 @@
 - Role grant (create `run_auditor`)
 - platform_setting (read `email_pattern`)
 - Consent ledger (append)
-- AuditEvent (append: "user.created", "user.identity_locked")
+- AuditEvent (append: `user.create`, `role.grant`, `user.onboard`,
+  `consent.grant`, `user.identity_lock`)
 
 ## Compliance notes
 

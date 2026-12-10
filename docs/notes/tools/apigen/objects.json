@@ -1,0 +1,465 @@
+{
+  "RoleGrant": {
+    "id": "407d5152-cd0c-48c5-94b9-33977e3b7ba5",
+    "user": {
+      "id": "6f1c2b7e-4a9d-4c51-8e3f-1b2a3c4d5e6f"
+    },
+    "role": "author",
+    "scope": {
+      "type": "run",
+      "id": "2e7b9c4d-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
+      "short": "a3f-0b2"
+    },
+    "granted_by": {
+      "id": "0c9d4e1f-7a2b-4c3d-9e8f-5a6b7c8d9e01"
+    },
+    "valid_from": "2026-12-09T11:00:00+05:30",
+    "valid_to": null,
+    "created_at": "2026-12-09T15:15:00+05:30",
+    "updated_at": "2026-12-09T15:15:00+05:30"
+  },
+  "User": {
+    "id": "6f1c2b7e-4a9d-4c51-8e3f-1b2a3c4d5e6f",
+    "legal_name": "Asha Rao",
+    "date_of_birth": "2004-05-17",
+    "is_minor": false,
+    "email": "asha@example.ac.in",
+    "apaar_abc_id": null,
+    "status": "active",
+    "onboarding": {
+      "finished": true,
+      "finished_at": "2026-12-09T10:20:00+05:30",
+      "ends_at": "2026-12-16T10:12:00+05:30",
+      "identity_locked_at": null,
+      "consent_notices": [
+        {
+          "purpose": "platform_use",
+          "required": true,
+          "language": "en",
+          "notice_version": "https://github.com/commons-org/commons/blob/e3b0c44298fc1c149afbf4c8996fb92427ae41e4/notices/platform.md",
+          "notice_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "purpose": "marketing",
+          "required": false,
+          "language": "en",
+          "notice_version": "https://github.com/commons-org/commons/blob/e3b0c44298fc1c149afbf4c8996fb92427ae41e4/notices/marketing.md",
+          "notice_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    "grants": [
+      {
+        "id": "6917950e-35e8-4427-9bc8-c044bd0d9299",
+        "user": {
+          "id": "6f1c2b7e-4a9d-4c51-8e3f-1b2a3c4d5e6f"
+        },
+        "role": "run_auditor",
+        "scope": {
+          "type": "platform",
+          "id": null,
+          "short": null
+        },
+        "granted_by": null,
+        "valid_from": "2026-12-09T10:58:00+05:30",
+        "valid_to": null,
+        "created_at": "2026-12-09T10:58:00+05:30",
+        "updated_at": "2026-12-09T10:58:00+05:30"
+      },
+      {
+        "id": "39056ae6-c5c1-4557-a650-28969f9470cf",
+        "user": {
+          "id": "6f1c2b7e-4a9d-4c51-8e3f-1b2a3c4d5e6f"
+        },
+        "role": "learner",
+        "scope": {
+          "type": "run",
+          "id": "2e7b9c4d-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
+          "short": "a3f-0b2"
+        },
+        "granted_by": {
+          "id": "6f1c2b7e-4a9d-4c51-8e3f-1b2a3c4d5e6f"
+        },
+        "valid_from": "2026-12-09T11:00:00+05:30",
+        "valid_to": null,
+        "created_at": "2026-12-09T15:15:00+05:30",
+        "updated_at": "2026-12-09T15:15:00+05:30"
+      }
+    ],
+    "notices": [
+      {
+        "id": "86fbda8d-2103-4d35-b0ad-2f218ae2aa4c",
+        "kind": "run",
+        "text": "Run a3f-0b2 is paused.",
+        "created_at": "2026-12-09T15:15:00+05:30",
+        "read_at": null
+      }
+    ],
+    "meta": {},
+    "created_at": "2026-12-09T15:15:00+05:30",
+    "updated_at": "2026-12-09T15:15:00+05:30"
+  },
+  "Run": {
+    "id": "2e7b9c4d-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
+    "code": "0b2",
+    "short": "a3f-0b2",
+    "course": {
+      "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
+      "short": "intro-signals",
+      "code": "a3f"
+    },
+    "org": {
+      "id": "5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b",
+      "name": "Indian Institute of Example, Kanpur"
+    },
+    "name": "Jan 2027 batch",
+    "status": "enrolling",
+    "starts_at": "2027-01-10T09:00:00+05:30",
+    "ends_at": "2027-04-10T23:59:00+05:30",
+    "enrol_opens_at": "2026-12-15T09:00:00+05:30",
+    "enrol_closes_at": "2027-01-20T23:59:00+05:30",
+    "capacity": null,
+    "access_mode": "preview",
+    "access_audience": "all",
+    "current_rev": 3,
+    "public_base": "https://cdn.commons.example/public/runs/2e7b9c4d-5f6a-4b8c-9d0e-1f2a3b4c5d6e/3/",
+    "certificate_rules": {
+      "pass_mark": 60
+    },
+    "meta": {},
+    "repo_ssh_url": "ssh://git@forge.commons.example:2222/5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b-a3f/0b2.git",
+    "approved_by": {
+      "id": "0c9d4e1f-7a2b-4c3d-9e8f-5a6b7c8d9e01"
+    },
+    "approved_at": "2026-12-12T16:40:00+05:30",
+    "created_at": "2026-12-09T15:15:00+05:30",
+    "updated_at": "2026-12-09T15:15:00+05:30"
+  },
+  "Course": {
+    "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
+    "code": "a3f",
+    "slug": "intro-signals",
+    "org": {
+      "id": "5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b",
+      "name": "Indian Institute of Example, Kanpur"
+    },
+    "title": "Introduction to Signals",
+    "summary": "Signals and systems for first-year engineers: sampling, convolution and the Fourier transform.",
+    "meta": {},
+    "current_runs": [
+      {
+        "id": "2e7b9c4d-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
+        "code": "0b2",
+        "short": "a3f-0b2",
+        "course": {
+          "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
+          "short": "intro-signals",
+          "code": "a3f"
+        },
+        "org": {
+          "id": "5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b",
+          "name": "Indian Institute of Example, Kanpur"
+        },
+        "name": "Jan 2027 batch",
+        "status": "enrolling",
+        "starts_at": "2027-01-10T09:00:00+05:30",
+        "ends_at": "2027-04-10T23:59:00+05:30",
+        "enrol_opens_at": "2026-12-15T09:00:00+05:30",
+        "enrol_closes_at": "2027-01-20T23:59:00+05:30",
+        "capacity": null,
+        "access_mode": "preview",
+        "access_audience": "all",
+        "current_rev": 3,
+        "public_base": "https://cdn.commons.example/public/runs/2e7b9c4d-5f6a-4b8c-9d0e-1f2a3b4c5d6e/3/",
+        "created_at": "2026-12-09T15:15:00+05:30",
+        "updated_at": "2026-12-09T15:15:00+05:30"
+      }
+    ],
+    "created_at": "2026-12-09T15:15:00+05:30",
+    "updated_at": "2026-12-09T15:15:00+05:30"
+  },
+  "QuestionBankVersion": {
+    "id": "6d285c05-d854-4110-b455-22892c92c569",
+    "course": {
+      "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
+      "short": "intro-signals",
+      "code": "a3f"
+    },
+    "name": "week-quizzes",
+    "version_no": 2,
+    "note": "Add week 3 questions",
+    "sha256": "77ab4e6e0bf69c7c98cb58da4455b8b0363522b894387aaef6574dd7d55f17c1",
+    "question_ids": [
+      {
+        "id": "q-001",
+        "tags": [
+          "sampling"
+        ],
+        "difficulty": 2
+      }
+    ],
+    "created_by": {
+      "id": "6f1c2b7e-4a9d-4c51-8e3f-1b2a3c4d5e6f"
+    },
+    "created_at": "2026-12-09T15:15:00+05:30"
+  },
+  "QuestionBank": {
+    "name": "week-quizzes",
+    "course": {
+      "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
+      "short": "intro-signals",
+      "code": "a3f"
+    },
+    "latest": {
+      "id": "6d285c05-d854-4110-b455-22892c92c569",
+      "course": {
+        "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
+        "short": "intro-signals",
+        "code": "a3f"
+      },
+      "name": "week-quizzes",
+      "version_no": 2,
+      "note": "Add week 3 questions",
+      "sha256": "77ab4e6e0bf69c7c98cb58da4455b8b0363522b894387aaef6574dd7d55f17c1",
+      "created_by": {
+        "id": "6f1c2b7e-4a9d-4c51-8e3f-1b2a3c4d5e6f"
+      },
+      "created_at": "2026-12-09T15:15:00+05:30"
+    }
+  },
+  "Notice": {
+    "id": "65659145-569b-494b-967d-06e685509c2d",
+    "kind": "consent",
+    "text": "The privacy notice for marketing changed. Please review it.",
+    "created_at": "2027-02-01T10:00:00+05:30",
+    "read_at": null
+  },
+  "Consent": {
+    "id": "d37e0cd0-0f18-4366-b040-d864a3fa641b",
+    "purpose": "marketing",
+    "action": "grant",
+    "notice_version": "https://github.com/commons-org/commons/blob/e3b0c44298fc1c149afbf4c8996fb92427ae41e4/notices/marketing.md",
+    "notice_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "recorded_at": "2026-12-09T10:20:00+05:30",
+    "source": "web",
+    "given_by": null,
+    "created_at": "2026-12-09T15:15:00+05:30"
+  },
+  "ConsentState": {
+    "purpose": "marketing",
+    "required": false,
+    "granted": true,
+    "recorded_at": "2026-12-09T10:20:00+05:30",
+    "notice_version": "https://github.com/commons-org/commons/blob/e3b0c44298fc1c149afbf4c8996fb92427ae41e4/notices/marketing.md",
+    "notice_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "current_notice": {
+      "notice_version": "https://github.com/commons-org/commons/blob/e3b0c44298fc1c149afbf4c8996fb92427ae41e4/notices/marketing.md",
+      "notice_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "needs_consent": false
+  },
+  "Org": {
+    "id": "5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b",
+    "name": "Indian Institute of Example",
+    "kind": "hei",
+    "external_ref": null,
+    "created_at": "2026-12-09T15:15:00+05:30",
+    "updated_at": "2026-12-09T15:15:00+05:30"
+  },
+  "Role": {
+    "id": "14736a2e-b9f4-459f-8b6b-86f192c3c222",
+    "name": "course_moderator",
+    "permissions": [
+      "run.approve",
+      "run.reject",
+      "role.grant:author",
+      "role.grant:learner",
+      "role.read"
+    ],
+    "updated_at": "2026-12-09T15:15:00+05:30",
+    "created_at": "2026-12-09T15:15:00+05:30"
+  },
+  "Setting": {
+    "id": "818cd8d9-1aea-4a16-8945-5f009f49e87f",
+    "key": "upload_part_size",
+    "value": 8388608,
+    "updated_by": {
+      "id": "0c9d4e1f-7a2b-4c3d-9e8f-5a6b7c8d9e01"
+    },
+    "updated_at": "2026-12-09T15:15:00+05:30",
+    "created_at": "2026-12-09T15:15:00+05:30"
+  },
+  "Revision": {
+    "rev_no": 3,
+    "at": "2027-01-14T18:05:00+05:30",
+    "by": {
+      "id": "6f1c2b7e-4a9d-4c51-8e3f-1b2a3c4d5e6f"
+    },
+    "note": "Fix typo in week 2 notes; extend quiz 1 deadline",
+    "bundle_sha256": "9c1e7f28c1150492a7ebcfd0fac65151abd89356a95027446839cbde9b5a11cc",
+    "s3_prefix": "runs/2e7b9c4d-5f6a-4b8c-9d0e-1f2a3b4c5d6e/3/",
+    "item_ids": [
+      "a3f-0b2-01",
+      "a3f-0b2-02"
+    ],
+    "schedule": {
+      "a3f-0b2-01": {
+        "starts_at": "2026-12-09T15:15:00+05:30",
+        "ends_at": "2026-12-09T15:15:00+05:30"
+      }
+    },
+    "question_bank": {
+      "id": "316d7a82-0605-4ccb-abfe-a7f672bd6e18",
+      "name": "week-quizzes",
+      "version_no": 2
+    },
+    "source_repo": "https://github.com/org/intro-signals",
+    "source_commit": "4be1cd487d89c4feb9100e0deb418b337d2082f9",
+    "manifest": {
+      "...": "only with ?include=manifest"
+    }
+  },
+  "OutlineItem": {
+    "item_id": "a3f-0b2-07",
+    "title": "Sampling theorem",
+    "kind": "video",
+    "path": "week-2/sampling/",
+    "flags": {
+      "teaser": false,
+      "preview": true
+    },
+    "starts_at": "2027-01-17T09:00:00+05:30",
+    "ends_at": null,
+    "read": {
+      "allowed": true,
+      "via": "public",
+      "href": "https://cdn.commons.example/public/runs/2e7b9c4d-5f6a-4b8c-9d0e-1f2a3b4c5d6e/3/week-2/sampling/index.html",
+      "expires_at": null
+    }
+  },
+  "ItemRead": {
+    "item_id": "a3f-0b2-07",
+    "read": {
+      "allowed": true,
+      "via": "gated",
+      "href": "https://content.commons.example/g/start?t=eyJydW4iOiJhM2YtMGIyIn0.sig",
+      "expires_at": "2027-01-17T10:00:30+05:30"
+    }
+  },
+  "SignedUrl": {
+    "url": "https://content.commons.example/g/start?t=eyJmaWxlIjoiZmlnMS5wbmcifQ.sig",
+    "expires_at": "2027-01-17T10:05:00+05:30"
+  },
+  "Enrolment": {
+    "id": "8b4d0f2a-6c8e-4a1b-9d3f-7e5c3a1b9d0f",
+    "user": {
+      "id": "6f1c2b7e-4a9d-4c51-8e3f-1b2a3c4d5e6f"
+    },
+    "run": {
+      "id": "2e7b9c4d-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
+      "short": "a3f-0b2"
+    },
+    "status": "enrolled",
+    "enrolled_at": "2026-12-20T12:00:00+05:30",
+    "joined_rev": 2,
+    "source": "self",
+    "created_at": "2026-12-09T15:15:00+05:30",
+    "updated_at": "2026-12-09T15:15:00+05:30",
+    "progress_summary": {
+      "done": 14,
+      "in_progress": 2,
+      "total": 40
+    }
+  },
+  "Progress": {
+    "id": "4664827f-8e89-4192-80ba-99cd889f9ea3",
+    "item_id": "a3f-0b2-07",
+    "state": "in_progress",
+    "last_position": 312,
+    "updated_at": "2027-01-18T20:14:00+05:30",
+    "created_at": "2026-12-09T15:15:00+05:30"
+  },
+  "Certificate": {
+    "id": "2a93a8a4-42e3-45e8-8da0-2d6620f77f97",
+    "serial": "C-2027-000123",
+    "issued_at": "2027-04-12T10:00:00+05:30",
+    "status": "valid",
+    "download": {
+      "url": "https://content.commons.example/certificates/C-2027-000123.pdf?t=eyJjZXJ0IjoiQy0yMDI3In0.sig",
+      "expires_at": "2026-12-09T15:15:00+05:30"
+    },
+    "created_at": "2026-12-09T15:15:00+05:30",
+    "updated_at": "2026-12-09T15:15:00+05:30"
+  },
+  "Upload": {
+    "id": "7a3c1e5f-9b2d-4f6a-8c0e-2d4f6a8c0e1b",
+    "run": {
+      "id": "2e7b9c4d-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
+      "short": "a3f-0b2"
+    },
+    "course": null,
+    "size_bytes": 2013265920,
+    "sha256": "9c1e5f50a697c939a4f5e7a8707f52daa7475f97c007c6475d6c93cdc587d9ea",
+    "part_size": 8388608,
+    "parts_total": 240,
+    "parts_received": [
+      1,
+      2,
+      3,
+      7
+    ],
+    "status": "open",
+    "expires_at": "2026-12-11T15:15:00+05:30",
+    "job": null,
+    "created_by": {
+      "id": "6f1c2b7e-4a9d-4c51-8e3f-1b2a3c4d5e6f"
+    },
+    "created_at": "2026-12-09T15:15:00+05:30",
+    "updated_at": "2026-12-09T15:15:00+05:30"
+  },
+  "Job": {
+    "id": "4c8e2a6f-0b3d-4e7a-9c1f-5b9d3e7a1c2f",
+    "kind": "revision.build",
+    "status": "processing",
+    "run": {
+      "id": "2e7b9c4d-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
+      "short": "a3f-0b2"
+    },
+    "course": null,
+    "created_by": {
+      "id": "6f1c2b7e-4a9d-4c51-8e3f-1b2a3c4d5e6f"
+    },
+    "created_at": "2026-12-09T15:15:00+05:30",
+    "started_at": "2026-12-09T15:15:00+05:30",
+    "finished_at": null,
+    "result": null,
+    "problem": null,
+    "warnings": [],
+    "updated_at": "2026-12-09T15:15:00+05:30"
+  },
+  "AuditEvent": {
+    "id": "55b8dda0-0f6d-4ad8-8e4a-18b28cec1486",
+    "occurred_at": "2027-01-14T18:05:00+05:30",
+    "actor": {
+      "id": "0c9d4e1f-7a2b-4c3d-9e8f-5a6b7c8d9e01"
+    },
+    "action": "revision.append",
+    "object": {
+      "type": "run",
+      "id": "2e7b9c4d-5f6a-4b8c-9d0e-1f2a3b4c5d6e"
+    },
+    "org": {
+      "id": "5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b",
+      "name": "Indian Institute of Example, Kanpur"
+    },
+    "run": {
+      "id": "2e7b9c4d-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
+      "short": "a3f-0b2"
+    },
+    "client_ip": "203.0.113.7",
+    "request_id": "01JF7X2Q9N3V8R6T4K5M0P1C2D",
+    "detail": {
+      "rev_no": 4
+    }
+  }
+}

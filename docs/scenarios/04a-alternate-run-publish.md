@@ -22,8 +22,8 @@ proposed defaults, not decisions.
 
 1. The author creates a Run (a draft) under a course name. The name only
    groups Runs.
-2. The author uploads a course-content ZIP, by signed URL, into a private
-   quarantine prefix in S3 (ap-south-1).
+2. The author uploads a course-content ZIP through the API, in parts, into a
+   private `uploads` bucket in S3 (ap-south-1).
 3. A worker validates and extracts the ZIP into `runs/<run_id>/<rev_no>/`.
    Folder paths become keys. Each file is an Item. _(assumed: validation
    rules below)_
@@ -46,6 +46,10 @@ proposed defaults, not decisions.
 
 `draft → submitted → approved → published → archived`. A rejection returns the
 Run to `draft` with a reason. Only `draft` is editable.
+
+Superseded by the Run states in [api.md](../api.md), section 5.4: `draft`,
+`submitted`, `scheduled`, `enrolling`, `running`, `closed`, `archived`, and
+`suspended`. Revisions need no re-approval after go-live.
 
 ## Alternative and failure flows
 
@@ -79,14 +83,16 @@ Run to `draft` with a reason. Only `draft` is editable.
 - Run and its `revisions` (create, append): bundle SHA-256, S3 prefix, state,
   schedule, who submitted, who reviewed, reason
 - Org (read)
-- AuditEvent (append: "run.uploaded", "run.submitted", "run.approved",
-  "run.rejected", "run.published")
+- AuditEvent (append: `run.create`, `upload.create`, `upload.complete`,
+  `revision.append`, `run.submit`, `run.approve`, `run.reject`, and the
+  system's `run.move` when the Run goes live by its dates)
 
 ## Compliance notes
 
 - WCAG 2.1 AA for all content.
 - Store content only in India. No public URLs. Learners get short-lived
-  signed URLs, and only for items whose `starts_at` has passed _(assumed)_.
+  gated content through the content host (api.md flow 3), with no S3 URL, and
+  only for items whose `starts_at` has passed _(assumed)_.
 - Timestamps are `timestamptz` in IST.
 
 ## Where this departs from the data model

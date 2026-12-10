@@ -42,6 +42,7 @@ erDiagram
     USER ||--o{ ROLE_GRANT : holds
     ROLE ||--o{ ROLE_GRANT : defines
     USER ||--o{ CONSENT : records
+    USER ||--o{ NOTICE : receives
     USER ||--o{ ENROLMENT : makes
     USER ||--o{ USER_ORG_VERIFICATION : "verified by"
     ORG ||--o{ USER_ORG_VERIFICATION : verifies
@@ -49,6 +50,7 @@ erDiagram
     ORG ||--o{ COURSE : floats
     COURSE ||--o{ RUN : "offered as"
     COURSE ||--o{ ROLE_GRANT : "scope of"
+    COURSE ||--o{ QUESTION_BANK : owns
     RUN ||--o{ ROLE_GRANT : "scope of"
     RUN }o--o{ QUESTION_BANK : "revisions reference"
     RUN ||--o{ ENROLMENT : has
@@ -59,7 +61,20 @@ erDiagram
     FORUM_POST ||--o{ REPORT : "reported in"
     USER ||--o{ FORUM_POST : writes
     USER ||--o{ AUDIT_EVENT : "acts in"
+    ORG ||--o{ AUDIT_EVENT : "scope of"
+    RUN ||--o{ AUDIT_EVENT : "scope of"
+    USER ||--o{ UPLOAD : creates
+    RUN ||--o{ UPLOAD : "bundle for"
+    COURSE ||--o{ UPLOAD : "bank for"
+    UPLOAD ||--o| JOB : "used by"
+    USER ||--o{ JOB : starts
+    RUN ||--o{ JOB : "built by"
+    COURSE ||--o{ JOB : "bank built by"
 ```
+
+`FORUM_POST` and `REPORT` are the intended shape of the separate forum
+service (see forum_post below). `PLATFORM_SETTING` and `ROLE` have no links
+beyond those shown.
 
 Reading it: an Org floats a **Course**, which is an identity. Its current Runs
 are derived from Run status. Each **Run** (T1, T2, T3 ...) is operative: it has its own
@@ -78,12 +93,13 @@ Types are indicative. Every table also has `id` (UUID), `created_at` and
 | Field                 | Type        | Notes                                                        |
 |-----------------------|-------------|--------------------------------------------------------------|
 | `oidc_subject`        | text, unique| Identity from the OIDC provider (decision 3)                 |
-| `legal_name`          | text        | The name returned by OIDC, taken at on-boarding. Locked after on-boarding (decision 4). See note 3 |
-| `date_of_birth`       | date        | Locked after on-boarding (decision 4)                        |
-| `is_minor`            | boolean     | Derived from DOB. Recomputed, never hand-set                 |
+| `legal_name`          | text, null  | The name returned by OIDC, taken at on-boarding. Null until on-boarding finishes. Locked after on-boarding (decision 4). See note 3 |
+| `date_of_birth`       | date, null  | Null until on-boarding finishes. Locked after on-boarding (decision 4) |
+| `is_minor`            | boolean, null | Derived from DOB. Null until on-boarding finishes. Recomputed, never hand-set |
 | `apaar_abc_id`        | text, null  | Optional (decision 3). Format and validation to confirm      |
 | `identity_locked_at`  | timestamptz, null | Set when the on-boarding window closes                 |
 | `onboarding_ends_at`  | timestamptz | End of the "hot" window                                      |
+| `onboarding_finished_at` | timestamptz, null | Set when on-boarding is first finished. Null until then. The API shows it as `onboarding.finished` and `onboarding.finished_at` |
 | `email`               | text        | From OIDC. Checked against a configurable pattern (platform setting `email_pattern`). Verified by OIDC `email_verified` _(assumed)_ |
 | `status`              | enum        | active, suspended, erasure_pending, erased _(assumed)_       |
 | `meta`                | jsonb       | Unforeseen metadata. GIN-indexed. See note 4                 |
@@ -99,10 +115,12 @@ in any column (decision 3).
 | `role_id`     | FK Role     |                                                             |
 | `scope_type`  | enum        | course, run, org, platform _(platform assumed)_             |
 | `scope_id`    | UUID, null  | Points to the Course, Run or Org. Null for platform scope   |
-| `granted_by`  | FK User     |                                                             |
+| `granted_by`  | FK User, null | Null means the system granted it, for example the automatic platform `run_auditor` grant. Matches AuditEvent, where a null actor is a system action |
 | `valid_from`, `valid_to` | timestamptz | `valid_to` null means open-ended                |
 
 Authorisation checks read this table only. Roles are not stored on User.
+
+Granting is qualified per role: a holder may grant a role only if they hold `role.grant:<role>` for it (for example `role.grant:author`), and only within their own scope.
 
 API payload for POST and QUERY (note 5):
 
@@ -111,7 +129,10 @@ API payload for POST and QUERY (note 5):
 ```
 
 Scope is carried alongside, because a role without a scope is ambiguous. The
-exact shape is to be fixed in the API design.
+exact shape is in [api.md](api.md), section 5.2.
+
+A `learner` grant always has an Enrolment. Granting `learner` through the API
+creates or reactivates the Enrolment in the same transaction (see Enrolment).
 
 A User may hold grants in several Orgs.
 
@@ -150,21 +171,33 @@ Rules:
   An author with a grant on Run T1 of Course C cannot write to T2, to C, or to
   another Org's Run. Creating a Run in C needs `run.create` at Course or Org
   scope. Creating a Course needs `course.create` at Org scope. Handing out
-  grants needs `role.grant` at the same or a higher scope.
+  grants needs `role.grant:<role>` at the same or a higher scope.
 
 **Roles (exhaustive for now).** Permissions are indicative.
 
 | Role | Scope | Permissions |
 |------|-------|-------------|
-| `run_auditor` | platform (default) | `content.read` and `preview.read`, read-only, within what the Run's access mode allows. Granted to every User at on-boarding. Academic sense: someone who audits a course without credit. No attempts, posts or certificates |
-| `learner` | run | `content.read`, `attempt.create`, `post.create`, `certificate.read_own`. A stored grant, created on enrolment and ended on withdrawal |
-| `author` | run, course, org | `run.create` (course or org scope), `run.write`, `revision.append`, `qb.write`, `run.submit` |
-| `course_moderator` | run, course, org | `run.approve`, `run.reject`, `role.grant` for `author` and `learner` within the scope (confirmed) |
+| `run_auditor` | platform (default) | `content.read` (`open` Runs) and `preview.read` (`preview` Runs), read-only, within what the Run's access mode allows. Granted to every User at on-boarding, with `granted_by` null. Academic sense: someone who audits a course without credit. No attempts, posts or certificates |
+| `learner` | run | `content.read`, `content.read_enrolled`, `attempt.create`, `post.create`, `certificate.read_own`. A stored grant, created on enrolment and ended on withdrawal. `content.read_enrolled` is held by this role only _(proposed, api.md section 7 item 18)_ |
+| `author` | run, course, org | `run.create` (course or org scope), `run.write`, `repo.read`, `revision.append`, `qb.write`, `run.submit`, `course.update` (course scope) |
+| `course_moderator` | run, course, org | everything `author` has, and `run.approve`, `run.reject`, `role.grant:author` and `role.grant:learner` within the scope (confirmed), `role.read` |
 | `forum_moderator` | run, course, org | `post.moderate`, `report.handle` |
-| `org_admin` | org | `course.create`, `role.grant` (any Org role), `run.takedown`, `run.restore`, `org.update` |
-| `platform_admin` | platform | `setting.update`, `role.update`, `run.takedown` anywhere, `user.suspend`, `user.correct_identity` (audited, with a reason) |
+| `org_admin` | org | everything `course_moderator` has, and `course.create`, `role.grant:<role>` (any Org role), `run.takedown`, `run.restore`, `org.update`, `user.read`, `role.read`, `course.update` |
+| `platform_admin` | platform | `setting.update`, `role.update`, `run.takedown` and `run.restore` anywhere (`run.restore` _proposed, api.md section 7 item 22_), `user.suspend`, `user.correct_identity` (audited, with a reason), `user.read`, `role.read`, `role.grant:org_admin`, `role.grant:platform_admin` |
 | `log_auditor` | platform, org, run | `audit.read` (read-only). Needed for CERT-In log duty. Renamed from `auditor` to avoid confusion with `run_auditor` _(assumed)_ |
-| `privacy_officer` | platform | `consent.read`, `erasure.process`, `incident.manage` (DPDP workflows) |
+| `privacy_officer` | platform | `consent.read`, `erasure.process`, `incident.manage` (DPDP workflows), `user.read`, `audit.read` |
+| `repo_reader` | run | `repo.read`: read the Run's forge repository and copy it into a new one. Granted by an `org_admin` _(name assumed)_ |
+| `unbounded_reader` | platform, org, run | `query.unbounded`: exempt from the page maximum and depth caps, audited as `query.unbounded` _(assumed; api.md section 1)_ |
+
+**Where each permission is used.** The API (see [api.md](api.md)) checks
+`content.read`, `content.read_enrolled` and `preview.read` in the read table
+(flow 3). The Certificate endpoint checks ownership only. These are
+**reserved for future scope** and checked by no endpoint today:
+`certificate.read_own`,
+`attempt.create` (quizzes), `consent.read`, `erasure.process` and
+`incident.manage` (privacy officer workflows), and the forum permissions
+`post.create`, `post.moderate`, `report.handle` (separate service).
+`role.update` also covers creating a role (`POST /roles`) _(assumed)_.
 
 Not roles: public certificate verification (unauthenticated, future) and
 machine access for workers and graders (IAM, not application roles). Future:
@@ -177,14 +210,31 @@ machine access for workers and graders (IAM, not application roles). Future:
 | `user_id`        | FK User     |                                                          |
 | `notice_version` | text (URL)  | Permalink to the notice text the user saw. See note 6    |
 | `notice_sha256`  | text        | Hash of that text, so tampering is detectable _(assumed)_ |
-| `purpose`        | text        | One purpose per row                                      |
+| `purpose`        | enum        | One purpose per row: `platform_use` (required at on-boarding), `marketing` _(assumed)_. New purposes are added as values |
 | `action`         | enum        | grant, withdraw                                          |
 | `recorded_at`    | timestamptz | Server time (hardware-synced clock, decision 7)          |
 | `source`         | enum        | web, app, api, guardian, import _(assumed)_              |
 | `given_by`       | FK User, null | For a minor, the guardian _(assumed)_                  |
 
 The current state of a consent is the latest row per user and purpose. Rows
-are never updated or deleted.
+are never updated or deleted. The notice now offered for each purpose is the
+platform setting `consent_notices` _(assumed)_.
+
+### notice
+
+A message from the platform to one User, shown in the app: a changed privacy
+notice, a paused Run, an account change, a breach notice. Made by the system
+only _(assumed)_.
+
+| Field          | Type        | Notes                                                    |
+|----------------|-------------|----------------------------------------------------------|
+| `user_id`      | FK User     |                                                          |
+| `kind`         | enum        | consent, run, account, incident _(assumed)_              |
+| `text`         | text        | Plain text, no personal data beyond what the User owns   |
+| `read_at`      | timestamptz, null | Set when the User marks it read                    |
+
+Not append-only (`read_at` changes), but `updated_at` is not needed. Rows are
+erased with the User _(assumed)_.
 
 ### Org (HEI)
 
@@ -227,6 +277,10 @@ to show for "this course".
 | `title`, `summary` | text       | Catalogue text                                           |
 | `meta`           | jsonb        | Unforeseen metadata. GIN-indexed                         |
 
+A Course `slug` is lowercase letters, digits and hyphens, starts with a letter,
+and is 3 to 40 characters _(assumed)_. It must not be on the `reserved_slugs`
+list (see api.md section 1). Changing that list does not rename Courses.
+
 The **archive is a query**, not a stored list: Runs where `course_id` is this
 Course. **Current Runs are many.** A Run is current while its status is `scheduled`,
 `enrolling` or `running`. It is derived, not stored, so there is no flag to keep in
@@ -246,13 +300,13 @@ keeps them auditable.
 | `org_id`         | FK Org       | Same Org as the Course                                   |
 | `code`           | char(3), hex | Second part of every item id. Unique within the Course. Item ids are unique platform-wide for now |
 | `name`           | text         | For example "Jan 2027 batch"                             |
-| `starts_at`, `ends_at` | timestamptz | `ends_at` null for self-paced _(assumed)_          |
-| `enrol_opens_at`, `enrol_closes_at` | timestamptz | Self-enrolment window                 |
+| `starts_at`, `ends_at` | timestamptz, null | `ends_at` null for self-paced _(assumed)_. May be null while `draft`; approval needs them set, and a null `ends_at` counts as set |
+| `enrol_opens_at`, `enrol_closes_at` | timestamptz, null | Self-enrolment window. May be null while `draft` |
 | `capacity`       | int, null    |                                                          |
 | `certificate_rules` | jsonb     | For example pass mark. Validated against a schema. A change is a visible revision _(assumed)_ |
 | `meta`           | jsonb        | Unforeseen details. GIN-indexed. Authors are not kept here: they are the Users with an `author` grant on the Run |
 | `revisions`      | jsonb        | Append-only array of updates. See below                  |
-| `current_rev`    | int          | The revision learners are served                         |
+| `current_rev`    | int, null    | The revision learners are served. Null for a `draft` with no revision yet |
 | `status`         | enum         | draft, submitted, scheduled, enrolling, running, closed, archived, suspended. `enrolling` was `open`, renamed so it does not clash with the access mode `open` _(assumed)_ |
 | `access_mode`    | enum         | `open`, `preview` or `closed`. See Run access               |
 | `access_audience`| enum, null   | `all` or `run_auditor`. Null when `closed`                  |
@@ -329,7 +383,7 @@ this Run's enrolments is missing from the new revision's `item_ids`.
 - Same for question banks: a bank version is immutable. A revision points to a
   newer bank version, and old attempts keep the bank they used.
 
-**Bundle.** A ZIP uploaded by signed URL into a private quarantine prefix. A
+**Bundle.** A ZIP uploaded through the API, in parts, into the dedicated `uploads` bucket. Clients never write to S3. A
 worker, never the API server, validates and extracts it _(assumed)_: path
 traversal, symlinks, size and file-count caps, expansion ratio, malware scan,
 file-type whitelist. Each file is an object at `s3_prefix` plus its path. Folder
@@ -357,16 +411,16 @@ beats frontmatter; an item with no entry is available from `starts_at` of the
 Run)_. Validation: every key must be in `item_ids`, and `ends_at` is after
 `starts_at`.
 
-**Authoring source (in v2, per the author).** A git forge (GitHub to start,
-a self-hosted Forgejo in India later) is a first-class way to author a Run.
-`source_repo` and `source_commit` record the exact commit a revision was built
-from. For example, T1 and T3 can use repo G1 at commits V1 and V2, and T2 a fork
-G2. A worker builds the bundle from that commit into S3, and `bundle_sha256`
-records it. A pull request can be the Org's review trail _(assumed)_. Learners
-are served only from S3 and never touch the forge. Large media (video) goes
-straight to S3 and is referenced by the manifest, not committed to git
-_(assumed)_. The plain ZIP upload remains the route for authors without git,
-and then both fields are null.
+**Authoring source** _(decided in review)_. Every Run has its own repository on
+a self-hosted Forgejo, at `<org_id>-<ccc>/<rrr>`. It starts empty or as a copy
+of the repository of a Run the author can read. `source_repo` and `source_commit` record the exact
+commit a revision was built from. ZIP uploads are committed to the repository
+first, so both fields are set for them too. A worker builds the bundle from that
+commit into S3, and `bundle_sha256` records it. Learners are served only from S3
+and never touch the forge. Large media (video) goes straight to S3 and is
+referenced by the manifest, not committed to git (a default that business logic
+may override). Access, branch protection and revocation are in
+[api.md](api.md), Forge.
 
 ### question_bank
 
@@ -375,7 +429,7 @@ are never in the learner-facing bundle.
 
 | Field          | Type         | Notes                                                      |
 |----------------|--------------|------------------------------------------------------------|
-| `org_id`       | FK Org       |                                                            |
+| `course_id`    | FK Course    | The bank belongs to a Course. A Run may name only banks of its own Course |
 | `name`, `version_no` | text, int | Unique pair                                              |
 | `sha256`       | text         | Hash of the archive                                        |
 | `s3_key`       | text         | Server-only prefix. IAM access for the grading worker only |
@@ -395,6 +449,12 @@ revision names its `question_bank_id`.
 scope contains the Run. Approval needs a User with the `course_moderator` role
 who is a member of the Run's Org (`run.org_id`).
 
+**Question-bank write access is Course-scoped.** `qb.write` on a bank passes for
+a User who holds `author` on any Run of the bank's Course, or `author` at
+Course or Org scope. This is one stated exception to the downward-only scope
+rule, and it is a condition on the check, not a stored grant. Reading bank
+metadata needs `qb.write` or `run.write` in the Course.
+
 **Scope.** Quizzes are not in scope now, only the question bank (QB) and its
 samplers. The quiz descriptor, `attempt` and grading are kept as the intended
 shape for later. See [future.md](future.md).
@@ -406,9 +466,16 @@ shape for later. See [future.md](future.md).
 | `user_id`        | FK User   |                                                             |
 | `run_id`         | FK Run    | Unique with `user_id`                                       |
 | `joined_rev`     | int       | Revision current when the learner joined. Informational. Learners are served `current_rev` |
-| `status`         | enum      | enrolled, completed, withdrawn, removed                     |
+| `status`         | enum      | enrolled, completed (all items not hidden are done; it stays), withdrawn, removed |
 | `enrolled_at`    | timestamptz |                                                           |
-| `source`         | enum      | self, hei, admin _(assumed)_                                |
+| `source`         | enum      | self, hei, admin _(assumed)_. `admin` when a `learner` grant is made through the API by someone else |
+
+`(user_id, run_id)` is unique, so a User has at most one Enrolment per Run. A
+`withdrawn` or `removed` Enrolment is reactivated on a new enrolment: the same
+row goes back to `enrolled` and keeps its progress _(proposed, api.md section
+7 item 21)_. A `learner` grant made by a moderator creates or reactivates the
+Enrolment with `source` `admin`, outside the window and `capacity`. A minor
+cannot enrol by either path until the guardian model exists.
 
 ### Attempt and Progress
 
@@ -438,6 +505,10 @@ The legal name comes from the locked User record.
 
 ### forum_post
 
+> **Out of scope (2026-12-10).** The forum is a separate service. `forum_post`,
+> `report`, the `forum_moderator` role and the `post.*` and `report.*`
+> permissions are kept here only as the intended shape for that service.
+
 New in v2 (closes a v1 gap). Needed by scenario 07 and the IT Rules workflow.
 
 | Field          | Type        | Notes                                                      |
@@ -465,17 +536,66 @@ AuditEvent. A separate grievance entity under the IT Rules is still open.
 | `resolution`   | text, null  | Required to close                                          |
 | `due_at`       | timestamptz, null | Deadline from the IT Rules. To confirm               |
 
+### job
+
+Status of asynchronous work: revision builds, question-bank builds, takedown
+and public-copy purges, public-copy rebuilds, system status moves,
+certificate issue, erasure, and the identity lock. Work is dispatched through an SQS queue
+(message `{job_id}` only); this row is the source of truth for status. Not
+append-only. Rows are deleted after 30 days _(assumed)_.
+
+| Field        | Type          | Notes                                                  |
+|--------------|---------------|--------------------------------------------------------|
+| `id`         | uuid          |                                                        |
+| `kind`       | text          | One of `revision.build`, `qb.build`, `run.purge`, `run.rebuild_public`, `repo.create`, `repo.sync_access`, `run.status_move`, `certificate.issue`, `user.erasure`, `system.identity_lock`. The same enum as api.md section 3 |
+| `status`     | text          | `queued`, `processing`, `succeeded`, `failed`          |
+| `created_by` | FK User, null | Null for system jobs                                   |
+| `run_id`     | FK Run, null  | Null for question-bank and system jobs                 |
+| `course_id`  | FK Course, null | Set for question-bank jobs                           |
+| `upload_id`  | FK upload, null | Unique, so an upload is used once                    |
+| `result`     | jsonb, null   | For example `{"rev_no": 4}`                            |
+| `problem`    | jsonb, null   | RFC 9457 problem details on failure                    |
+| `warnings`   | jsonb         | Non-blocking findings, such as WCAG                    |
+| `attempts`   | int           | Times a worker received the message                    |
+| `created_at`, `started_at`, `finished_at` | timestamptz | `started_at` and `finished_at` null until reached |
+
+### upload
+
+An upload through the API, split into parts by the client. The API holds the
+S3 multipart upload; clients have no write access to S3.
+
+| Field          | Type          | Notes                                                |
+|----------------|---------------|------------------------------------------------------|
+| `id`           | uuid          |                                                      |
+| `created_by`   | FK User       |                                                      |
+| `run_id`       | FK Run, null  | Null for question-bank uploads                       |
+| `course_id`    | FK Course, null | Set for question-bank uploads                      |
+| `s3_key`       | text          | Object in the `uploads` bucket                       |
+| `s3_upload_id` | text          | S3 multipart upload id                               |
+| `size_bytes`, `sha256` | bigint, text | Declared by the client. `sha256` is lowercase hex. The worker verifies the whole file |
+| `part_size`, `parts_total` | int | Taken from the platform settings at creation   |
+| `status`       | text          | `open`, `complete`, `aborted`, `expired`             |
+| `expires_at`   | timestamptz   | `created_at` plus `upload_expiry`                    |
+
+Received parts are read from S3 (`ListParts`), not stored. Rows are deleted
+after 30 days _(assumed)_. Limits are platform settings: `upload_max_bytes`,
+`upload_part_size`, `upload_expiry`.
+
 ### AuditEvent (append-only)
 
 | Field          | Type        | Notes                                                     |
 |----------------|-------------|-----------------------------------------------------------|
 | `occurred_at`  | timestamptz | Hardware-synced clock (decision 7)                        |
 | `actor_user_id`| FK User, null | Null for system events                                  |
-| `action`       | text        | For example login, role.grant, run.submitted, run.approved |
-| `object_type`, `object_id` | text, UUID |                                          |
-| `client_ip`    | inet        | Real client IP read from the trusted edge header (decision 8) |
-| `request_id`   | text        | Ties to origin and edge logs                              |
+| `action`       | text        | Dotted lowercase `noun.verb`, from the one enum in api.md section 3. For example `user.login`, `role.grant`, `run.submit`, `run.approve` |
+| `object_type`, `object_id` | text, UUID, null | `object_type` is a closed enum: `user`, `consent`, `role_grant`, `role`, `org`, `course`, `run`, `upload`, `question_bank`, `enrolment`, `certificate`, `setting`. Both are null for `audit.search` and `query.unbounded`. For settings and roles, `object_id` is the row's UUID and `detail` holds the key or name (api.md section 3) |
+| `client_ip`    | inet, null  | Real client IP read from the trusted edge header (decision 8). Null for system events |
+| `request_id`   | text, null  | Ties to origin and edge logs. Null for system events      |
 | `detail`       | jsonb       | No secrets and no unnecessary personal data               |
+| `org_id`       | FK Org, null | Set at INSERT from the event's target                    |
+| `run_id`       | FK Run, null | Set at INSERT from the event's target                    |
+
+`org_id` and `run_id` are set from the event's target and never updated. Platform-level events (for example `setting.update`) leave both null, and only platform-scope `log_auditor`s see them.
 
 ### platform_setting
 
@@ -483,7 +603,7 @@ Platform-admin settings that we expect to change, held as data.
 
 | Field          | Type        | Notes                                                      |
 |----------------|-------------|------------------------------------------------------------|
-| `key`          | text, unique| For example `item_id_format`, `email_pattern`              |
+| `key`          | text, unique| For example `item_id_format`, `email_pattern`, `onboarding_window`, `upload_max_bytes`, `upload_part_size`, `upload_expiry`, `page_size_max`, `reserved_slugs`, `anonymous_result_cap`, `signed_in_result_cap`, `unbounded_max_age`, `repo_ssh_url_base`, `consent_notices` _(assumed: the current notice per consent purpose)_ |
 | `value`        | jsonb       | For example `{"widths": [3, 3, 2], "radix": 16}`. `email_pattern` is one platform-wide pattern. For a few Orgs, join their patterns with `|` |
 | `updated_by`   | FK User     | A platform admin                                           |
 
@@ -526,7 +646,7 @@ Carried over from v1.
    Expected to be rare: takedowns, accessibility fixes, grievances.
 6. **A git forge is an authoring route.** Commit SHA and bundle hash together
    make a revision verifiable, the same idea as `notice_version`.
-7. **No shared content across Runs.** A forked repo can seed a new Run, but each
+7. **No shared content across Runs.** A copied repo can seed a new Run, but each
    Run carries its own copy, deduplicated by hash if storage matters.
 8. **Revisions are relaxed, with one hard check.** Content integrity is the
    Org's discipline. The platform refuses only a revision that would orphan
@@ -537,8 +657,9 @@ Carried over from v1.
 10. **RBAC now, ABAC later.** Roles are data that collect permissions. Code
     checks permissions on resources, so an attribute condition can be added
     later without a schema change.
-11. **Content sharing is the moderator's call.** Two Runs may point to the same
-    git commit. Forking is a forge action and the platform does not interfere.
+11. **Content sharing is the moderator's call.** Each Run has its own repository.
+    A new Run may copy one its author can read, so two Runs can still share
+    history and commits.
     A platform service that manages a forge for beginners is future. See
     [future.md](future.md).
 12. **Roll our own.** No Open edX or Frappe adoption. Decided 2026-12-09.
@@ -582,9 +703,11 @@ Carried over from v1.
 
 **Content access**
 - All buckets are private. There are two paths:
-  - **Gated:** learners, and `run_auditor`s of `closed` or non-`all` Runs, get
-    short-lived signed URLs, and only for items whose `starts_at` has passed
-    _(assumed)_.
+  - **Gated:** learners, and `run_auditor`s of `closed` or non-`all` Runs, start
+    at a URL on a separate content host, which sets a path-scoped cookie. A
+    reverse proxy checks each file with the API and streams it from private
+    S3. No S3 URL reaches the client. Only items whose `starts_at` has passed
+    are served _(assumed)_. See [api.md](api.md) flow 3.
   - **Public, via CDN:** a Run with `access_mode` `open` or `preview` and
     `access_audience` `all` (and the teasers of every Run) is published by a
     worker to a separate public prefix, `public/runs/<run_id>/<rev_no>/`. The
@@ -602,7 +725,10 @@ Carried over from v1.
 - Question banks and answer keys are never served to learners or the CDN.
 
 **Deletion and retention**
-- Erase or anonymise User fields on request. Keep AuditEvent rows for the
+- Erase or anonymise User fields on request. The User row itself is never
+  deleted, because a later audit may show malicious behaviour: status becomes
+  `erased`, personal fields are scrubbed, and `oidc_subject` stays
+  _(decided in review; needs legal review under DPDP)_. Keep AuditEvent rows for the
   retention period with `actor_user_id` as an opaque key _(assumed)_. After
   retention, purge. Needs legal review.
 - Forum posts by an erased user are anonymised, not deleted _(assumed)_.
@@ -639,8 +765,8 @@ Carried over from v1.
 6. **Item id:** `ccc-rrr-ii`, platform admin setting.
 7. **Question bank:** platform SDK samplers, draw id `{seed, sampler_name,
    sampler_version}`.
-8. **Forge:** Org side must use the same OIDC as the platform. Forge details are
-   outside this repository.
+8. **Forge:** Org side must use the same OIDC as the platform. A self-hosted
+   Forgejo, described in api.md under Forge (revised in a later review).
 9. **HEI:** an Org that verifies people, for now. A tenant is future. A User may
    belong to several Orgs.
 10. **Grievance workflow:** outsourced to forge issues. Out of scope.
@@ -665,17 +791,48 @@ Carried over from v1.
 - **Sampler retention:** never. Third-party plug-in path for older samplers.
 - **Quiz:** not in scope now. Only the question bank.
 - **Role list:** see Role.
+- **Setting `onboarding_window`:** ISO 8601 duration, default `P7D`. Applies to Users who first log in after a change.
 
 - **Learner grant:** stored. On-boarding default is `run_auditor`.
 - **`course_moderator` grants `author`:** confirmed.
 - **Auditor per Run:** acceptable for now.
 - **"All" includes visitors who are not signed in.** Open-for-all content is
   served from the CDN, and that is acceptable.
-- **Default `run_auditor` grant:** platform-wide.
+- **Default `run_auditor` grant:** platform-wide. Its `granted_by` is null, because the system grants it.
 - **Access after close:** the access mode stays in force when a Run is `closed`
   or `archived`. Some Runs can be read-only always, with no timed completion.
+- **Jobs and uploads:** a `job` table and an SQS queue (with a dead-letter
+  queue) for dispatch. Uploads go to a dedicated S3 bucket in the IaC.
+- **Uploads:** go through the API in client-split parts. Clients have read-only
+  access to S3. This needs an `upload` table. Size cap, part size and expiry
+  are platform settings.
+- **Question-bank write access:** Course-scoped. An author of any Run in the
+  Course gets `qb.write` on that Course's banks. Banks belong to a Course, not
+  an Org.
+- **Suspended Runs:** the status to restore is kept in `run.meta.suspended_from`,
+  not a column.
 - **Run access:** `access_mode` open, preview or closed, with audience `all` or
   `run_auditor`, and teasers always shown.
+- **AuditEvent scope:** nullable `org_id` and `run_id`, set at write time, so scoped `log_auditor` grants can filter.
+- **Role permissions added:** `user.read`, `role.read`, `course.update`, and `role.grant:<role>` per role.
+
+## Proposed in the API review (2026-12-10)
+
+Not decided. Each is a point in [api.md](api.md) section 7, and is mirrored
+above.
+
+- **`content.read_enrolled`** (item 18): a new permission, held by `learner`
+  only. Unused permissions are reserved for future scope (see Role).
+- **Learner grants and Enrolments** (items 20, 21): a `learner` grant made
+  through the API creates or reactivates the Enrolment (`source` `admin`). A
+  `withdrawn` or `removed` Enrolment is reactivated on re-enrolment. Minors
+  are refused.
+- **`run.restore` for `platform_admin`** (item 22).
+- **New or changed fields** (mechanical, from the same review):
+  `user.onboarding_finished_at`, the `notice` table, the consent `purpose`
+  enum, `upload.size_bytes` as bigint, `run.current_rev` and the Run dates
+  nullable in `draft`, the full `job.kind` enum, and one AuditEvent `action`
+  enum.
 
 ## Open questions
 

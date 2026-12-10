@@ -9,7 +9,9 @@
 
 - The User has finished on-boarding (identity, consent). The on-boarding default
   grant is `run_auditor`, at platform scope.
-- The Run is `enrolling` or `running`, and the enrolment window is open.
+- The enrolment window of the Run is open. The status may be `scheduled`,
+  `enrolling` or `running`: the window decides, not the status (api.md,
+  section 7 item 11).
 
 ## Main flow
 
@@ -24,7 +26,7 @@
    `run_auditor` grant is kept.
 6. The User can now see the full content, take attempts, post in the forum and
    earn a certificate, according to the Run's rules.
-7. An AuditEvent records `enrolment.created` and `role.grant`.
+7. An AuditEvent records `enrolment.create` and `role.grant`.
 
 ## Alternative and failure flows
 
@@ -37,7 +39,10 @@
   `removed` and an AuditEvent with the reason.
 - **Run is `closed` mode.** Only `learner`s read content. The User enrols or
   sees only the teasers.
-- **Minor.** Needs a guardian. Future (SWAYAM milestone).
+- **Minor.** Needs a guardian. Future (SWAYAM milestone). Until then the
+  enrolment is refused with `403 minor-enrolment-blocked` (decision 14).
+- **Enrols again after withdrawal or removal.** The same Enrolment row is
+  reactivated (`enrolment.reactivate`).
 - **Identity check for credit.** HEI verification through DigiLocker, APAAR or
   NAD is future. Today the check is OIDC and the email pattern.
 

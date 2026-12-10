@@ -17,11 +17,13 @@ current work. See [data-model.md](data-model.md).
 - **Guardian model for minors.** SWAYAM compliance milestone.
 - **Forge-management service.** A platform micro-service, possibly on its own
   sub-domain, that manages a git forge for people who do not use git. The Org
-  side must use the same OIDC as the platform. Forge details are outside this
-  repository.
+  side must use the same OIDC as the platform. The basic Forgejo integration is
+  already designed (api.md, Forge).
 - **Grievance workflow.** Outsourced to forge issues for now.
 - **Item id rule.** `ccc-rrr-ii` is a platform admin setting and expected to
   change.
+- **Certificate rules.** Their schema and what triggers issue. Until quizzes
+  exist, no certificate is issued.
 - **Quiz.** Quiz descriptors, attempts and grading. Only the question bank
   and its samplers are in scope now.
 - **More roles.** `hei_verifier`, `guardian` and `tenant_admin`.

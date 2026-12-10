@@ -44,7 +44,10 @@ report only.
 - User, Role grant (`forum_moderator`)
 - `forum_post` (update `status`, `moderated_by`)
 - `report` (create, update)
-- AuditEvent (append: "post.reported", "post.hidden", "report.closed")
+- AuditEvent of the forum service (append: `post.report`, `post.hide`,
+  `report.close`). The forum is a separate service, so these names are not in
+  this API's `action` enum (api.md, section 3); they follow its `noun.verb`
+  style.
 
 ## Compliance notes
 

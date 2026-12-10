@@ -8,7 +8,9 @@
 ## Preconditions
 
 - The learner has finished on-boarding (see [02](02-onboarding-identity-consent.md)).
-- A Course has a Run whose status is `enrolling`.
+- A Course has a Run whose enrolment window is open. Its status may be
+  `scheduled`, `enrolling` or `running`: the window decides, not the status
+  (api.md, section 7 item 11).
 - The Run is not restricted to an Org.
 
 ## Main flow
@@ -20,8 +22,9 @@
    (see [11](11-anonymous-reads-open-run.md)).
 3. The page shows Run dates (IST), language and certificate rules.
 4. The learner clicks "Enrol".
-5. The platform checks the Run is `enrolling`, the enrolment window is open
-   and there is capacity.
+5. The platform checks the enrolment window is open (whatever the status
+   among `scheduled`, `enrolling` and `running`), that the learner is not a
+   minor, and that there is capacity.
 6. The platform shows a short notice: what data the Run uses (progress,
    forum posts) and who sees it (course staff). The notice is a
    commit-SHA permalink with its SHA-256.
@@ -39,8 +42,10 @@
 - **Run full or enrolment closed.** The platform offers another current Run
   of the Course.
 - **Already enrolled.** The platform opens the Run. No new Enrolment.
-- **Learner is a minor.** Future: the platform stops until guardian consent
-  exists (see [03](03-minor-learner.md)).
+- **Learner is a minor.** Refused with `403 minor-enrolment-blocked` until
+  the guardian model exists (decision 14, see [03](03-minor-learner.md)).
+- **Learner withdrew or was removed earlier.** The same Enrolment is
+  reactivated. No new row.
 - **Learner declines the notice.** No Enrolment. Only the decline is in the
   Consent ledger.
 
@@ -51,7 +56,7 @@
 - Consent ledger (append)
 - Enrolment (create)
 - Role grant (create `learner`, scope Run)
-- AuditEvent (append: "enrolment.created")
+- AuditEvent (append: `enrolment.create`, `role.grant`)
 
 ## Compliance notes
 
@@ -65,4 +70,5 @@
 
 - Does a platform-level consent cover every Run, or is there a per-Run
   consent?
-- Can a learner enrol after the Run has started? Up to when?
+- Can a learner enrol after the Run has started? Yes, while the enrolment
+  window is open (api.md, section 7 item 11). Up to `enrol_closes_at`.

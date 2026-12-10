@@ -35,9 +35,12 @@ Anything not listed is denied.
 | WWW           | Cloudflare    | HTTPS 443         | WAF, CDN cache                               |
 | Cloudflare    | Reverse proxy | HTTPS 443         | Cloudflare only _(proposed enforcement)_     |
 | Cloudflare    | Storage (public prefix) | HTTPS 443 | CNAME, authenticated origin. Reads only `public/runs/<run_id>/<rev_no>/` _(proposed)_ |
-| WWW           | Storage (quarantine) | HTTPS 443 | Signed URL upload of a course ZIP. Write only, short-lived _(proposed)_ |
-| Worker        | Storage       | HTTPS 443         | IAM role. Extracts quarantine ZIPs, builds the public copy _(proposed)_ |
+| API server    | Storage (uploads bucket) | HTTPS 443 | Receives a course ZIP in parts from the client and writes it to S3. Clients have no write access to S3 _(proposed)_ |
+| Worker        | Storage       | HTTPS 443         | IAM role. Extracts ZIPs from the uploads bucket, builds the public copy _(proposed)_ |
 | Reverse proxy | API server    | HTTP              | Private network                              |
+| API server    | Identity broker (Keycloak) | HTTPS 443 | Fetches signing keys (cached). Users sign in at the broker, not at the API. Self-hosted, India region _(proposed)_ |
+| Reverse proxy | API server (internal auth) | HTTP | Per-request check for gated files on the content host. The API returns the S3 key and never reads the bytes _(proposed)_ |
+| Reverse proxy | Storage (gated prefix) | HTTPS 443 | Private VPC gateway endpoint. Bucket policy allows only that endpoint. Streams gated files to the client _(proposed)_ |
 | API server    | DB server     | DB port           | Private network                              |
 | Cloudflare    | Storage (S3, ap-south-1) | HTTPS 443 | Logpush of edge logs _(proposed)_       |
 | API server    | Storage       | HTTPS 443         | IAM role _(proposed)_                        |
@@ -107,8 +110,9 @@ _(proposed)_
 - Suspending a Run or narrowing its access removes the public copy and purges
   the CDN cache. This is audited.
 - Public content holds no personal data and no answer keys.
-- Other content is gated: short-lived signed URLs, only for items whose
-  `starts_at` has passed.
+- Other content is gated: served from a separate content host with a
+  path-scoped cookie, and checked file by file with the API (api.md flow 3).
+  No S3 URL reaches the client. Only items whose `starts_at` has passed.
 - This stays switchable to another edge provider: no Workers logic, plain
   cache rules.
 
@@ -139,8 +143,9 @@ Items 7 and 8 are one-time configuration at provisioning. Do them early.
 ## Open questions
 
 - Storage provider: S3 in ap-south-1, per the frozen edge decision. R2 is out.
-- Uploads: a signed URL into a private quarantine prefix. A worker, never the
-  API server, validates and extracts the ZIP. Decided in review 2026-12-09.
+- Uploads: through the API, in parts split by the client, into a dedicated
+  `uploads` bucket. Clients never write to S3. A worker, never the API server,
+  validates and extracts the ZIP. Decided in review 2026-12-10.
 - Which reverse proxy: nginx or Caddy?
 - What outbound access do the servers need?
 - Where are secrets and logs kept?

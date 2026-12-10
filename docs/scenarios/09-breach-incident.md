@@ -42,7 +42,8 @@
 
 ## Data touched
 
-- AuditEvent (read, append: "incident.opened", "incident.closed")
+- AuditEvent (read, append: `incident.open`, `incident.close`, reserved in
+  the `action` enum until the Incident entity exists)
 - User (read contact details for notices)
 - Consent ledger (read)
 - An Incident entity is not modelled yet.

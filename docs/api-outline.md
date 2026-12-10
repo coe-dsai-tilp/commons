@@ -1,9 +1,12 @@
 # API outline
 
+> Superseded by [api.md](api.md). Kept as history; where they differ, api.md wins.
+
 **Outline, reviewed 2026-12-09. Not a spec.** It lists the conventions and the
 resources, so we can agree on the shape before writing `api.md` (probably as an
 OpenAPI file). Built on [data-model.md](data-model.md) and
 [architecture.md](architecture.md). Items marked _(assumed)_ need confirmation.
+The informal draft that follows from it is [api.md](api.md).
 
 ## 1. Conventions
 
@@ -67,8 +70,9 @@ Permission names are indicative and follow the Role table.
 The upload is a three-step flow, because the worker, not the API server,
 unpacks the bundle.
 
-1. `POST /runs/{id}/uploads` returns a signed URL into the quarantine prefix.
-2. The client `PUT`s the ZIP to S3 directly.
+1. `POST /runs/{id}/uploads` opens an upload and returns the part size.
+2. The client sends the ZIP to the API in parts (revised in review: see
+   [api.md](api.md)).
 3. `POST /runs/{id}/revisions` with `{"upload_id": ..., "note": ...}`, or
    `{"source_repo": ..., "source_commit": ...}` for a forge build, or a
    schedule-only patch. It returns `202` with a status resource.

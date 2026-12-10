@@ -48,7 +48,7 @@ show the intended shape.
 - Progress (create, update), Attempt (future)
 - Certificate (create)
 - User (read legal name)
-- AuditEvent (append: "certificate.issued")
+- AuditEvent (append: `certificate.issue`)
 
 ## Compliance notes
 
