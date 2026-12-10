@@ -29,7 +29,11 @@ the data model does not block it. Today the platform records `is_minor`
    `notice_sha256`.
 7. The minor's User is activated with minor settings: no tracking-based
    ads, no behavioural profiling, forum visibility limited.
-8. The minor receives the default `run_auditor` grant and can enrol in Runs.
+8. The minor receives the default `run_auditor` grant. Once the guardian
+   model exists, the minor can enrol in Runs. Until then (decision 14), a
+   minor finishes on-boarding with `run_auditor` only, and enrolment is
+   refused with `403 minor-enrolment-blocked`, by self-enrolment or by a
+   moderator's `learner` grant (api.md, flow 4).
 
 ## Alternative and failure flows
 

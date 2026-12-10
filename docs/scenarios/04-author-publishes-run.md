@@ -41,7 +41,7 @@
 - Role grant (read, create for co-authors)
 - Course, Run, Module, Item (create, update)
 - Org (read)
-- AuditEvent (append: "run.submitted", "run.published")
+- AuditEvent (append: `run.submit`, `run.approve`)
 
 ## Compliance notes
 
@@ -53,5 +53,7 @@
 ## Open questions
 
 - Is Org-admin approval always needed, or only for credit-bearing Runs?
-- Do uploads go through the API, or use signed URLs?
+- Do uploads go through the API, or use signed URLs? Decided: through the
+  API, in parts split by the client. Clients never write to S3 (api.md,
+  section 7 item 8).
 - Which content licences do we allow by default?

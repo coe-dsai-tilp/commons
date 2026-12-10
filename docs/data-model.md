@@ -42,6 +42,7 @@ erDiagram
     USER ||--o{ ROLE_GRANT : holds
     ROLE ||--o{ ROLE_GRANT : defines
     USER ||--o{ CONSENT : records
+    USER ||--o{ NOTICE : receives
     USER ||--o{ ENROLMENT : makes
     USER ||--o{ USER_ORG_VERIFICATION : "verified by"
     ORG ||--o{ USER_ORG_VERIFICATION : verifies
@@ -49,6 +50,7 @@ erDiagram
     ORG ||--o{ COURSE : floats
     COURSE ||--o{ RUN : "offered as"
     COURSE ||--o{ ROLE_GRANT : "scope of"
+    COURSE ||--o{ QUESTION_BANK : owns
     RUN ||--o{ ROLE_GRANT : "scope of"
     RUN }o--o{ QUESTION_BANK : "revisions reference"
     RUN ||--o{ ENROLMENT : has
@@ -59,8 +61,20 @@ erDiagram
     FORUM_POST ||--o{ REPORT : "reported in"
     USER ||--o{ FORUM_POST : writes
     USER ||--o{ AUDIT_EVENT : "acts in"
+    ORG ||--o{ AUDIT_EVENT : "scope of"
+    RUN ||--o{ AUDIT_EVENT : "scope of"
+    USER ||--o{ UPLOAD : creates
+    RUN ||--o{ UPLOAD : "bundle for"
+    COURSE ||--o{ UPLOAD : "bank for"
+    UPLOAD ||--o| JOB : "used by"
+    USER ||--o{ JOB : starts
     RUN ||--o{ JOB : "built by"
+    COURSE ||--o{ JOB : "bank built by"
 ```
+
+`FORUM_POST` and `REPORT` are the intended shape of the separate forum
+service (see forum_post below). `PLATFORM_SETTING` and `ROLE` have no links
+beyond those shown.
 
 Reading it: an Org floats a **Course**, which is an identity. Its current Runs
 are derived from Run status. Each **Run** (T1, T2, T3 ...) is operative: it has its own
@@ -85,6 +99,7 @@ Types are indicative. Every table also has `id` (UUID), `created_at` and
 | `apaar_abc_id`        | text, null  | Optional (decision 3). Format and validation to confirm      |
 | `identity_locked_at`  | timestamptz, null | Set when the on-boarding window closes                 |
 | `onboarding_ends_at`  | timestamptz | End of the "hot" window                                      |
+| `onboarding_finished_at` | timestamptz, null | Set when on-boarding is first finished. Null until then. The API shows it as `onboarding.finished` and `onboarding.finished_at` |
 | `email`               | text        | From OIDC. Checked against a configurable pattern (platform setting `email_pattern`). Verified by OIDC `email_verified` _(assumed)_ |
 | `status`              | enum        | active, suspended, erasure_pending, erased _(assumed)_       |
 | `meta`                | jsonb       | Unforeseen metadata. GIN-indexed. See note 4                 |
@@ -114,7 +129,10 @@ API payload for POST and QUERY (note 5):
 ```
 
 Scope is carried alongside, because a role without a scope is ambiguous. The
-exact shape is to be fixed in the API design.
+exact shape is in [api.md](api.md), section 5.2.
+
+A `learner` grant always has an Enrolment. Granting `learner` through the API
+creates or reactivates the Enrolment in the same transaction (see Enrolment).
 
 A User may hold grants in several Orgs.
 
@@ -159,15 +177,24 @@ Rules:
 
 | Role | Scope | Permissions |
 |------|-------|-------------|
-| `run_auditor` | platform (default) | `content.read` and `preview.read`, read-only, within what the Run's access mode allows. Granted to every User at on-boarding. Academic sense: someone who audits a course without credit. No attempts, posts or certificates |
-| `learner` | run | `content.read`, `attempt.create`, `post.create`, `certificate.read_own`. A stored grant, created on enrolment and ended on withdrawal |
-| `author` | run, course, org | `run.create` (course or org scope), `run.write`, `revision.append`, `qb.write`, `run.submit`, `course.update` _(assumed: course scope)_ |
-| `course_moderator` | run, course, org | `run.approve`, `run.reject`, `role.grant:author` and `role.grant:learner` within the scope (confirmed), `role.read` _(assumed)_ |
+| `run_auditor` | platform (default) | `content.read` (`open` Runs) and `preview.read` (`preview` Runs), read-only, within what the Run's access mode allows. Granted to every User at on-boarding. Academic sense: someone who audits a course without credit. No attempts, posts or certificates |
+| `learner` | run | `content.read`, `content.read_enrolled`, `attempt.create`, `post.create`, `certificate.read_own`. A stored grant, created on enrolment and ended on withdrawal. `content.read_enrolled` is held by this role only _(proposed, api.md section 7 item 18)_ |
+| `author` | run, course, org | `run.create` (course or org scope), `run.write`, `revision.append`, `qb.write`, `run.submit`, `course.update` (course scope) |
+| `course_moderator` | run, course, org | `run.approve`, `run.reject`, `role.grant:author` and `role.grant:learner` within the scope (confirmed), `role.read` |
 | `forum_moderator` | run, course, org | `post.moderate`, `report.handle` |
-| `org_admin` | org | `course.create`, `role.grant:<role>` (any Org role), `run.takedown`, `run.restore`, `org.update`, `user.read` _(assumed)_, `role.read` _(assumed)_, `course.update` _(assumed)_ |
-| `platform_admin` | platform | `setting.update`, `role.update`, `run.takedown` anywhere, `user.suspend`, `user.correct_identity` (audited, with a reason), `user.read` _(assumed)_, `role.read` _(assumed)_, `role.grant:org_admin` _(assumed)_, `role.grant:platform_admin` _(assumed)_ |
+| `org_admin` | org | `course.create`, `role.grant:<role>` (any Org role), `run.takedown`, `run.restore`, `org.update`, `user.read`, `role.read`, `course.update` |
+| `platform_admin` | platform | `setting.update`, `role.update`, `run.takedown` and `run.restore` anywhere (`run.restore` _proposed, api.md section 7 item 22_), `user.suspend`, `user.correct_identity` (audited, with a reason), `user.read`, `role.read`, `role.grant:org_admin`, `role.grant:platform_admin` |
 | `log_auditor` | platform, org, run | `audit.read` (read-only). Needed for CERT-In log duty. Renamed from `auditor` to avoid confusion with `run_auditor` _(assumed)_ |
-| `privacy_officer` | platform | `consent.read`, `erasure.process`, `incident.manage` (DPDP workflows), `user.read` _(assumed)_ |
+| `privacy_officer` | platform | `consent.read`, `erasure.process`, `incident.manage` (DPDP workflows), `user.read` |
+
+**Where each permission is used.** The API (see [api.md](api.md)) checks
+`content.read`, `content.read_enrolled` and `preview.read` in the read table
+(flow 3), and `certificate.read_own` on the certificate endpoint. These are
+**reserved for future scope** and checked by no endpoint today:
+`attempt.create` (quizzes), `consent.read`, `erasure.process` and
+`incident.manage` (privacy officer workflows), and the forum permissions
+`post.create`, `post.moderate`, `report.handle` (separate service).
+`role.update` also covers creating a role (`POST /roles`) _(assumed)_.
 
 Not roles: public certificate verification (unauthenticated, future) and
 machine access for workers and graders (IAM, not application roles). Future:
@@ -180,14 +207,31 @@ machine access for workers and graders (IAM, not application roles). Future:
 | `user_id`        | FK User     |                                                          |
 | `notice_version` | text (URL)  | Permalink to the notice text the user saw. See note 6    |
 | `notice_sha256`  | text        | Hash of that text, so tampering is detectable _(assumed)_ |
-| `purpose`        | text        | One purpose per row                                      |
+| `purpose`        | enum        | One purpose per row: `platform_use` (required at on-boarding), `marketing` _(assumed)_. New purposes are added as values |
 | `action`         | enum        | grant, withdraw                                          |
 | `recorded_at`    | timestamptz | Server time (hardware-synced clock, decision 7)          |
 | `source`         | enum        | web, app, api, guardian, import _(assumed)_              |
 | `given_by`       | FK User, null | For a minor, the guardian _(assumed)_                  |
 
 The current state of a consent is the latest row per user and purpose. Rows
-are never updated or deleted.
+are never updated or deleted. The notice now offered for each purpose is the
+platform setting `consent_notices` _(assumed)_.
+
+### notice
+
+A message from the platform to one User, shown in the app: a changed privacy
+notice, a paused Run, an account change, a breach notice. Made by the system
+only _(assumed)_.
+
+| Field          | Type        | Notes                                                    |
+|----------------|-------------|----------------------------------------------------------|
+| `user_id`      | FK User     |                                                          |
+| `kind`         | enum        | consent, run, account, incident _(assumed)_              |
+| `text`         | text        | Plain text, no personal data beyond what the User owns   |
+| `read_at`      | timestamptz, null | Set when the User marks it read                    |
+
+Not append-only (`read_at` changes), but `updated_at` is not needed. Rows are
+erased with the User _(assumed)_.
 
 ### Org (HEI)
 
@@ -249,13 +293,13 @@ keeps them auditable.
 | `org_id`         | FK Org       | Same Org as the Course                                   |
 | `code`           | char(3), hex | Second part of every item id. Unique within the Course. Item ids are unique platform-wide for now |
 | `name`           | text         | For example "Jan 2027 batch"                             |
-| `starts_at`, `ends_at` | timestamptz | `ends_at` null for self-paced _(assumed)_          |
-| `enrol_opens_at`, `enrol_closes_at` | timestamptz | Self-enrolment window                 |
+| `starts_at`, `ends_at` | timestamptz, null | `ends_at` null for self-paced _(assumed)_. May be null while `draft`; approval needs them set, and a null `ends_at` counts as set |
+| `enrol_opens_at`, `enrol_closes_at` | timestamptz, null | Self-enrolment window. May be null while `draft` |
 | `capacity`       | int, null    |                                                          |
 | `certificate_rules` | jsonb     | For example pass mark. Validated against a schema. A change is a visible revision _(assumed)_ |
 | `meta`           | jsonb        | Unforeseen details. GIN-indexed. Authors are not kept here: they are the Users with an `author` grant on the Run |
 | `revisions`      | jsonb        | Append-only array of updates. See below                  |
-| `current_rev`    | int          | The revision learners are served                         |
+| `current_rev`    | int, null    | The revision learners are served. Null for a `draft` with no revision yet |
 | `status`         | enum         | draft, submitted, scheduled, enrolling, running, closed, archived, suspended. `enrolling` was `open`, renamed so it does not clash with the access mode `open` _(assumed)_ |
 | `access_mode`    | enum         | `open`, `preview` or `closed`. See Run access               |
 | `access_audience`| enum, null   | `all` or `run_auditor`. Null when `closed`                  |
@@ -417,7 +461,14 @@ shape for later. See [future.md](future.md).
 | `joined_rev`     | int       | Revision current when the learner joined. Informational. Learners are served `current_rev` |
 | `status`         | enum      | enrolled, completed, withdrawn, removed                     |
 | `enrolled_at`    | timestamptz |                                                           |
-| `source`         | enum      | self, hei, admin _(assumed)_                                |
+| `source`         | enum      | self, hei, admin _(assumed)_. `admin` when a `learner` grant is made through the API by someone else |
+
+`(user_id, run_id)` is unique, so a User has at most one Enrolment per Run. A
+`withdrawn` or `removed` Enrolment is reactivated on a new enrolment: the same
+row goes back to `enrolled` and keeps its progress _(proposed, api.md section
+7 item 21)_. A `learner` grant made by a moderator creates or reactivates the
+Enrolment with `source` `admin`, outside the window and `capacity`. A minor
+cannot enrol by either path until the guardian model exists.
 
 ### Attempt and Progress
 
@@ -481,14 +532,15 @@ AuditEvent. A separate grievance entity under the IT Rules is still open.
 ### job
 
 Status of asynchronous work: revision builds, question-bank builds, takedown
-and public-copy purges, system moves. Work is dispatched through an SQS queue
+and public-copy purges, public-copy rebuilds, system status moves,
+certificate issue, erasure, and the identity lock. Work is dispatched through an SQS queue
 (message `{job_id}` only); this row is the source of truth for status. Not
 append-only. Rows are deleted after 30 days _(assumed)_.
 
 | Field        | Type          | Notes                                                  |
 |--------------|---------------|--------------------------------------------------------|
 | `id`         | uuid          |                                                        |
-| `kind`       | text          | `revision.build`, `qb.build`, `run.purge`, `run.rebuild_public`, `system.identity_lock` |
+| `kind`       | text          | One of `revision.build`, `qb.build`, `run.purge`, `run.rebuild_public`, `run.status_move`, `certificate.issue`, `user.erasure`, `system.identity_lock`. The same enum as api.md section 3 |
 | `status`     | text          | `queued`, `processing`, `succeeded`, `failed`          |
 | `created_by` | FK User, null | Null for system jobs                                   |
 | `run_id`     | FK Run, null  | Null for question-bank and system jobs                 |
@@ -513,7 +565,7 @@ S3 multipart upload; clients have no write access to S3.
 | `course_id`    | FK Course, null | Set for question-bank uploads                      |
 | `s3_key`       | text          | Object in the `uploads` bucket                       |
 | `s3_upload_id` | text          | S3 multipart upload id                               |
-| `size_bytes`, `sha256` | int, text | Declared by the client. The worker verifies the whole file |
+| `size_bytes`, `sha256` | bigint, text | Declared by the client. `sha256` is lowercase hex. The worker verifies the whole file |
 | `part_size`, `parts_total` | int | Taken from the platform settings at creation   |
 | `status`       | text          | `open`, `complete`, `aborted`, `expired`             |
 | `expires_at`   | timestamptz   | `created_at` plus `upload_expiry`                    |
@@ -528,7 +580,7 @@ after 30 days _(assumed)_. Limits are platform settings: `upload_max_bytes`,
 |----------------|-------------|-----------------------------------------------------------|
 | `occurred_at`  | timestamptz | Hardware-synced clock (decision 7)                        |
 | `actor_user_id`| FK User, null | Null for system events                                  |
-| `action`       | text        | For example login, role.grant, run.submitted, run.approved |
+| `action`       | text        | Dotted lowercase `noun.verb`, from the one enum in api.md section 3. For example `user.login`, `role.grant`, `run.submit`, `run.approve` |
 | `object_type`, `object_id` | text, UUID |                                          |
 | `client_ip`    | inet        | Real client IP read from the trusted edge header (decision 8) |
 | `request_id`   | text        | Ties to origin and edge logs                              |
@@ -544,7 +596,7 @@ Platform-admin settings that we expect to change, held as data.
 
 | Field          | Type        | Notes                                                      |
 |----------------|-------------|------------------------------------------------------------|
-| `key`          | text, unique| For example `item_id_format`, `email_pattern`, `onboarding_window`, `upload_max_bytes`, `upload_part_size`, `upload_expiry` |
+| `key`          | text, unique| For example `item_id_format`, `email_pattern`, `onboarding_window`, `upload_max_bytes`, `upload_part_size`, `upload_expiry`, `consent_notices` _(assumed: the current notice per consent purpose)_ |
 | `value`        | jsonb       | For example `{"widths": [3, 3, 2], "radix": 16}`. `email_pattern` is one platform-wide pattern. For a few Orgs, join their patterns with `|` |
 | `updated_by`   | FK User     | A platform admin                                           |
 
@@ -750,6 +802,24 @@ Carried over from v1.
   `run_auditor`, and teasers always shown.
 - **AuditEvent scope:** nullable `org_id` and `run_id`, set at write time, so scoped `log_auditor` grants can filter.
 - **Role permissions added:** `user.read`, `role.read`, `course.update`, and `role.grant:<role>` per role.
+
+## Proposed in the API review (2026-12-10)
+
+Not decided. Each is a point in [api.md](api.md) section 7, and is mirrored
+above.
+
+- **`content.read_enrolled`** (item 18): a new permission, held by `learner`
+  only. Unused permissions are reserved for future scope (see Role).
+- **Learner grants and Enrolments** (items 20, 21): a `learner` grant made
+  through the API creates or reactivates the Enrolment (`source` `admin`). A
+  `withdrawn` or `removed` Enrolment is reactivated on re-enrolment. Minors
+  are refused.
+- **`run.restore` for `platform_admin`** (item 22).
+- **New or changed fields** (mechanical, from the same review):
+  `user.onboarding_finished_at`, the `notice` table, the consent `purpose`
+  enum, `upload.size_bytes` as bigint, `run.current_rev` and the Run dates
+  nullable in `draft`, the full `job.kind` enum, and one AuditEvent `action`
+  enum.
 
 ## Open questions
 

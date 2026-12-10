@@ -1,5 +1,7 @@
 # API outline
 
+> Superseded by [api.md](api.md). Kept as history; where they differ, api.md wins.
+
 **Outline, reviewed 2026-12-09. Not a spec.** It lists the conventions and the
 resources, so we can agree on the shape before writing `api.md` (probably as an
 OpenAPI file). Built on [data-model.md](data-model.md) and

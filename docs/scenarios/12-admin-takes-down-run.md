@@ -24,7 +24,7 @@
 5. If a public copy exists, a worker deletes
    `public/runs/<run_id>/<rev_no>/` and purges the CDN cache.
 6. Learners are told by email, minimally, that the Run is paused.
-7. An AuditEvent `run.takedown` records the admin, the reason and the time (IST).
+7. An AuditEvent `run.suspend` records the admin, the reason and the time (IST).
 
 ## Alternative and failure flows
 
@@ -35,7 +35,7 @@
 - **An admin in another Org tries.** Refused. Their grant's scope does not
   contain this Run.
 - **CDN purge is slow or fails.** The deletion at the origin still holds, and
-  cached copies expire. The AuditEvent records the purge result. Purge latency
+  cached copies expire. The AuditEvent `run.purge` records the purge result. Purge latency
   targets are future.
 - **Certificates.** Existing certificates stay valid. Revoking one is a
   separate action.
@@ -44,7 +44,7 @@
 
 - Role grant (read, for the check)
 - Run (`status` update)
-- AuditEvent (append: "run.takedown", "run.restore")
+- AuditEvent (append: `run.suspend`, `run.purge`, `run.restore`)
 - Enrolment (read, to notify learners)
 
 ## Compliance notes

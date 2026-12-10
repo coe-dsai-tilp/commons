@@ -38,6 +38,9 @@ Anything not listed is denied.
 | API server    | Storage (uploads bucket) | HTTPS 443 | Receives a course ZIP in parts from the client and writes it to S3. Clients have no write access to S3 _(proposed)_ |
 | Worker        | Storage       | HTTPS 443         | IAM role. Extracts ZIPs from the uploads bucket, builds the public copy _(proposed)_ |
 | Reverse proxy | API server    | HTTP              | Private network                              |
+| API server    | Identity broker (Keycloak) | HTTPS 443 | Fetches signing keys (cached). Users sign in at the broker, not at the API. Self-hosted, India region _(proposed)_ |
+| Reverse proxy | API server (internal auth) | HTTP | Per-request check for gated files on the content host. The API returns the S3 key and never reads the bytes _(proposed)_ |
+| Reverse proxy | Storage (gated prefix) | HTTPS 443 | Private VPC gateway endpoint. Bucket policy allows only that endpoint. Streams gated files to the client _(proposed)_ |
 | API server    | DB server     | DB port           | Private network                              |
 | Cloudflare    | Storage (S3, ap-south-1) | HTTPS 443 | Logpush of edge logs _(proposed)_       |
 | API server    | Storage       | HTTPS 443         | IAM role _(proposed)_                        |

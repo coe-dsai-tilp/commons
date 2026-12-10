@@ -25,7 +25,11 @@ Contents:
   (Cloudflare, then nginx or Caddy). Nothing in this API depends on the edge
   provider.
 - Request and response bodies are JSON (`application/json`, UTF-8), except
-  errors (`application/problem+json`) and the content files themselves.
+  errors (`application/problem+json`), `PATCH` bodies
+  (`application/merge-patch+json`), upload parts
+  (`application/octet-stream`) and the content files themselves.
+- A body the server cannot parse gets `400 malformed-request`. A body in a
+  media type the endpoint does not take gets `415 unsupported-media-type`.
 - Field names are `snake_case`, as in the data model.
 - `null` means "no value". An absent field in a `PATCH` means "unchanged".
 - The real client IP is read from the configured header (decision 8) and
@@ -36,9 +40,10 @@ Contents:
 - Every timestamp is ISO 8601 with an explicit offset, for example
   `2027-01-10T09:00:00+05:30`.
 - **Input without an offset is rejected** with `422 validation`. Input with
-  another offset is accepted and converted.
+  another explicit offset, including `Z`, names one instant, so it is accepted
+  and converted.
 - **Output is always `+05:30`** (universal IST rule, see
-  [conduct.md](conduct.md)).
+  [conduct.md](conduct.md)). Never `Z`.
 - Dates without a time (`date_of_birth`) are `YYYY-MM-DD`.
 - Durations, where needed, are ISO 8601 (`PT15M`).
 
@@ -46,11 +51,12 @@ Contents:
 
 | Thing | Path form | Accepted values |
 |-------|-----------|-----------------|
-| User, Org, Enrolment, Grant | `{id}` | UUID |
-| Course | `{course}` | UUID, or `slug` |
+| User, Org, Enrolment, Grant, Upload, Job, Notice | `{id}` | UUID |
+| Course | `{course}` | UUID or `slug` only. The 3-hex Course `code` is not accepted |
 | Run | `{run}` | UUID, or `ccc-rrr` (Course code and Run code, for example `a3f-0b2`). Also reachable as `/courses/{course}/runs/{rrr}` |
 | Item | `{item_id}` | `ccc-rrr-ii`, for example `a3f-0b2-7c`. Must belong to the Run in the path, or `404` |
 | Revision | `{rev_no}` | Integer, 1, 2, 3 ... |
+| Question bank | `{name}`, `{version_no}` | Bank name (slug pattern), and an integer version |
 | Role | `{name}` | Role name, for example `author` |
 | Setting | `{key}` | Setting key, for example `email_pattern` |
 
@@ -61,13 +67,47 @@ Course (`GET /courses/{course}/runs/{rrr}`, which accepts the Course `slug`).
 The readable form is for public pages and search engines; the short form is
 for API clients.
 
+**Short forms.** The short form of a Course is its `slug`. The short form of a
+Run is `ccc-rrr`.
+
+**Patterns.**
+
+- `slug` (Courses, and question bank names):
+  `^[a-z0-9]+(-[a-z0-9]+)*$`, 3 to 64 characters _(assumed)_.
+- Course `code` and Run `code`: 3 lowercase hex digits.
+- Item ids follow the `item_id_format` platform setting. The default is
+  `^[0-9a-f]{3}-[0-9a-f]{3}-[0-9a-f]{2}$`. The OpenAPI file states the
+  default pattern; a change of the setting changes the pattern.
+- UUIDs are lowercase, in the 8-4-4-4-12 form.
+
+**References.** A `*_id` foreign key of the data model appears in a response
+as an embedded reference object, named without `_id`:
+
+| Reference | Shape |
+|-----------|-------|
+| `user` (and `actor`, `by`, `created_by`, `granted_by`, `approved_by`) | `{"id": "…"}` |
+| `org` | `{"id": "…", "name": "…"}` |
+| `course` | `{"id": "…", "short": "intro-signals", "code": "a3f"}` |
+| `run` | `{"id": "…", "short": "a3f-0b2"}` |
+| `scope` | `{"type": "run", "id": "…", "short": "a3f-0b2"}`. For platform scope `id` and `short` are `null`. For an Org, `short` is `null` |
+| `job` | `{"id": "…", "href": "/api/v1/jobs/…"}` |
+
+A role is referenced by its `name`, as a plain string. `item_id` is the item's
+own identifier, not a foreign key, so it keeps its name. In request bodies a
+reference is a scalar (a UUID or a short form). Its field name is kept from
+the earlier decisions: `user` in role-grant bodies, `upload_id` and
+`question_bank_id` in revision and bank bodies.
+
+A user reference carries only `{id}`, never a display name, because
+`legal_name` is personal data _(decided in review)_.
+
 ### Errors
 
 Errors use RFC 9457 problem details:
 
 ```json
 {
-  "type": "https://<host>/problems/item-ids-in-use",
+  "type": "https://commons.example/problems/item-ids-in-use",
   "title": "Revision drops item ids that are in use",
   "status": 409,
   "detail": "3 item ids are referenced by attempts or progress.",
@@ -77,38 +117,54 @@ Errors use RFC 9457 problem details:
 }
 ```
 
-`type` is stable. Clients branch on it, never on `title` or `detail`. Extra
-members (like `item_ids` above, or `errors` for validation) depend on the type.
-Every problem carries the `request_id`.
+`type` is stable. Clients branch on it, never on `title` or `detail`. Every
+`type` is the fixed base `https://commons.example/problems/` plus the suffix
+in the table below _(assumed placeholder: the real base is fixed before
+release, and never depends on `<host>`)_. Extra members (like `item_ids`
+above, or `errors` for validation) depend on the type. Every problem carries
+the `request_id`.
 
 | `type` (suffix) | Status | When |
 |-----------------|--------|------|
+| `malformed-request` | 400 | The body is not valid JSON, or a header is malformed |
 | `validation` | 422 | Body or query fails validation. `errors` lists `{pointer, message}` |
 | `unauthenticated` | 401 | No token, or the token is invalid or expired |
 | `forbidden` | 403 | Signed in, the resource is visible, but the permission is missing |
 | `not-found` | 404 | The resource does not exist, **or the caller may not see it** (decided) |
+| `unsupported-media-type` | 415 | The request `Content-Type` is not one the endpoint takes |
 | `onboarding-required` | 403 | On-boarding is not finished, and the call needs it |
 | `email-not-allowed` | 403 | The OIDC email does not match `email_pattern`, or is not verified |
 | `user-suspended` | 403 | The caller's User is suspended |
 | `identity-locked` | 409 | An identity field was changed after the lock |
-| `invalid-transition` | 409 | The Run is not in a state that allows this action |
+| `invalid-transition` | 409 | The Run is not in a state that allows this action. For `approve` with unmet preconditions, `missing` lists them, for example `["current_rev", "starts_at"]` |
 | `item-ids-in-use` | 409 | A revision would drop item ids already used. Lists `item_ids` |
 | `enrolment-closed` | 409 | Outside the enrolment window |
 | `run-full` | 409 | The Run has reached `capacity` |
 | `already-enrolled` | 409 | An active Enrolment exists |
-| `enrolment-required` | 403 | The item needs a `learner` grant |
+| `minor-enrolment-blocked` | 403 | The User is a minor (`is_minor`). Minors cannot enrol until the guardian model exists (decision 14) |
+| `enrolment-required` | 403 | The item needs `content.read_enrolled` (an enrolment) |
 | `sign-in-required` | 401 | The item is readable once signed in (for example audience `run_auditor`) |
 | `not-yet-available` | 403 | The item's `starts_at` has not passed. Carries `available_from` |
+| `upload-too-large` | 413 | The declared `size_bytes` exceeds `upload_max_bytes`, or a part body exceeds `part_size` |
+| `digest-mismatch` | 422 | A part's bytes do not match its `Content-Digest` |
+| `upload-closed` | 409 | The upload is `expired` or `aborted` |
+| `upload-incomplete` | 409 | `complete` was called with parts missing (lists `missing_parts`), or a revision names an upload that is still `open` |
+| `upload-unusable` | 409 | The upload is already used by a Job, belongs to another Run or Course, or is a bank upload named in a revision (or the reverse) |
 | `precondition-required` | 428 | `If-Match` is missing on a call that needs it |
 | `precondition-failed` | 412 | `If-Match` does not match the current `ETag` |
 | `idempotency-key-reuse` | 422 | The same `Idempotency-Key` came with a different body |
+| `idempotency-in-progress` | 409 | A request with the same `Idempotency-Key` is still being processed |
+| `reauthentication-required` | 401 | The token's `auth_time` is older than the call allows. Carries `WWW-Authenticate: Bearer error="insufficient_user_authentication", max_age=300` (RFC 9470) |
 | `rate-limited` | 429 | Carries `Retry-After` |
 | `internal` | 500 | Unexpected. Only the `request_id` is useful |
 
 **`404` versus `403`.** `404` hides resources the caller may not know exist:
-a `draft` Run, someone else's Enrolment, a hidden post. Items of a visible Run
-are known from the public outline, so a refusal to read one of them is a
-`401` or `403` that says what would help (sign in, enrol, wait) _(assumed)_.
+a `draft` Run, or someone else's Enrolment. Items of a visible Run are known
+from the public outline, so a refusal to read one of them is a `401` or `403`
+that says what would help (sign in, enrol, wait) (decided, section 7 item 7).
+
+Every `401` carries `WWW-Authenticate: Bearer` (with `error="invalid_token"`
+when a token was sent and refused).
 
 ### Pagination
 
@@ -122,71 +178,119 @@ GET /api/v1/courses/a3f/runs?limit=20&cursor=eyJrIjoiLi4uIn0
 {"items": [ ... ], "next_cursor": "eyJrIjoiLi4uIn0"}
 ```
 
+- **Every collection `GET` is paged**, and so is every search, except three
+  bounded lists that return everything in one `{"items": [...]}` with no
+  cursor: `GET /runs/{run}/items` (at most the items of one Run),
+  `GET /roles` and `GET /settings`. `GET /runs/{run}/schedule` is one object,
+  not a list.
 - `limit` defaults to 20, maximum 100 _(assumed)_.
 - `next_cursor` is `null` on the last page. Cursors are opaque and expire
-  after 24 hours _(assumed)_.
+  after 24 hours _(assumed)_. A cursor is bound to its filter and sort; using
+  it with others gets `422 validation`.
 - No total counts. They are costly and rarely needed.
+- Lists are sorted by `-created_at` unless the endpoint says otherwise.
 
 ### Search
 
 - The UI uses `POST …/search` with a JSON body:
 
   ```json
-  {"filter": {...}, "sort": ["-created_at"], "limit": 20, "cursor": null}
+  {
+    "filter": {
+      "org": "5b0e…",
+      "run_status": {"in": ["enrolling", "running"]},
+      "starts_at": {"gte": "2027-01-01T00:00:00+05:30", "lt": "2027-04-01T00:00:00+05:30"},
+      "q": "signals"
+    },
+    "sort": ["-starts_at", "title"],
+    "limit": 20,
+    "cursor": null
+  }
   ```
 
   It returns the same list shape as above. Search is read-only and needs no
   `Idempotency-Key`.
+- **Filter grammar.** `filter` is an object of conditions, all of which must
+  hold (AND):
+  - `"field": value` is equality.
+  - `"field": {"in": [v1, v2]}` matches any of the values.
+  - `"field": {"gte": a, "lte": b, "gt": c, "lt": d}` is a range, for dates
+    and numbers. Any subset of the four may be given.
+  - `"q": "text"` is a case-insensitive text match on the endpoint's text
+    fields.
+  - Only the fields each endpoint names are allowed. An unknown field, or an
+    operator a field does not take, gets `422 validation`.
+- **Sort.** `sort` is a list of the endpoint's sortable fields. A leading `-`
+  means descending. Ties are broken by `id`.
 - A limited subset of the filters is also accepted as `GET` query parameters,
   for bots and `curl`. Each endpoint lists its subset.
 - HTTP `QUERY` passes through Cloudflare and nginx, but is not used now.
 
+| Search | Filter fields | Sortable fields (default first) |
+|--------|---------------|---------------------------------|
+| `POST /courses/search` | `org` (equality, `in`), `q` (title and summary), `run_status` (equality, `in`), `starts_at`, `ends_at`, `enrol_opens_at`, `enrol_closes_at` (ranges) | `title`, `created_at`, `starts_at` |
+| `POST /role-grants/search` | `user`, `role` (equality, `in`), `scope_type`, `scope_id`, `active` (equality), `valid_from`, `valid_to` (ranges) | `-valid_from`, `created_at` |
+| `POST /audit-events/search` | `actor`, `action` (equality, `in`), `object_type`, `object_id`, `org`, `run` (equality), `occurred_at` (range) | `-occurred_at` |
+
 ### Concurrency
 
-- Mutable resources (User profile, Course, Run, Role, setting, Report) return
-  an `ETag`.
-- `PATCH`, `PUT` and state actions on them need `If-Match`. Missing gives
-  `428`, stale gives `412`.
-- `PATCH` bodies are JSON Merge Patch (RFC 7396) _(assumed)_.
+- These resources are mutable and return a strong `ETag`: User (the caller's
+  own profile), Org, Course, Run, Role, Setting.
+- `PATCH` and `PUT` on them need `If-Match`. A missing `If-Match` gets
+  `428 precondition-required`; a stale one gets `412 precondition-failed`.
+- State actions (`submit`, `approve`, `reject`, `archive`, `suspend`,
+  `restore`, `complete`, `withdraw`, `end`) are `POST`s. They take no
+  `If-Match`; the server checks the state itself and answers
+  `409 invalid-transition` (or the endpoint's own problem) when the state is
+  wrong.
+- `PATCH` bodies are JSON Merge Patch (RFC 7396), media type
+  `application/merge-patch+json`.
 - Revisions, consents, grants and audit events are append-only, so they have
   no `ETag` and never conflict.
 
 ### Retries
 
-- Every `POST` that creates something takes an `Idempotency-Key` header
-  (a client-made UUID).
-- The server keeps the key and the response for 24 hours _(assumed)_. A retry
-  with the same key and body gets the stored response. The same key with a
-  different body gets `422 idempotency-key-reuse`.
-- Other calls (`GET`, `PUT`, `PATCH` with `If-Match`, search) are safe to retry
-  as they are.
+- `Idempotency-Key` (a client-made UUID) is optional, and honoured on every
+  `POST` that creates a resource or starts a Job, and on every `POST` action.
+  That includes revisions, uploads, enrolments, role grants, Runs, Courses,
+  question bank versions, consents, on-boarding and erasure _(assumed)_.
+  Without a key, a retried create may create twice.
+- Keys are scoped to the caller _(assumed)_. The server keeps the key and the
+  response for 24 hours _(assumed)_. A retry with the same key and body gets
+  the stored response. The same key with a different body gets
+  `422 idempotency-key-reuse`. A retry while the first request is still
+  running gets `409 idempotency-in-progress`.
+- Other calls (`GET`, `PUT`, `PATCH` with `If-Match`, `DELETE`, search) are
+  safe to retry as they are.
 
 ### Audit and request ids
 
-- Every response carries `X-Request-Id`. If the edge already set one, it is
-  reused, so edge, proxy and API logs line up.
+- Every response carries `X-Request-Id`. A value sent by the client or the
+  edge is kept if it is 8 to 64 characters of `[A-Za-z0-9_-]`; otherwise the
+  server replaces it with its own. So edge, proxy and API logs line up.
 - Every write creates an AuditEvent with the actor, the object, the real client
-  IP and the `request_id`. Reads are not audited, except reads of personal data
-  by someone other than its owner (`GET /users/{id}`, audit search, consent
-  reads) _(assumed)_.
+  IP and the `request_id`, except upload part `PUT`s and marking a notice read
+  _(assumed)_. The `action` names are the enum in section 3. Reads are not
+  audited, except reads of personal data by someone other than its owner
+  (`GET /users/{id}`, audit search) _(assumed)_.
 
 ### Rate limits and versioning
 
 - Rate limits are applied at the edge. If the API has to limit, it returns
-  `429 rate-limited` with `Retry-After`.
+  `429 rate-limited` with `Retry-After`. There are no `RateLimit-*` headers.
 - `/v1` is in the path. Inside a version, changes are additive only: new
-  endpoints, new optional fields, new problem types. Clients ignore unknown
-  fields.
+  endpoints, new optional fields, new problem types, new enum values. Clients
+  ignore unknown fields and treat unknown enum values as "other".
 
 ### Status codes
 
 | Code | Use |
 |------|-----|
-| 200 | Read, update, or action with a body |
-| 201 | Created. `Location` header points to the new resource |
-| 202 | Accepted for a worker. The body is a Job (see section 3) |
+| 200 | Read, update, or action with a body. **One case carries a Job:** an action that changes a resource and also starts a Job (`suspend`, `restore`, a `PATCH /runs/{run}` that changes `access_mode` or `access_audience`) returns the resource with an extra `job` member `{id, href}`. This is the only place a Job appears on a `200` |
+| 201 | Created. `Location` points to the new resource, except where the endpoint says otherwise |
+| 202 | Accepted for a worker. The body is a Job (see section 3). `Location` points to the Job, and `Retry-After` (seconds) says when to poll |
 | 204 | Done, no body |
-| 302 | Gated content redirect to a signed URL |
+| 302 | Gated content: redirect to the content host (flow 3) |
 | 4xx, 5xx | Problem details, as above |
 
 ## 2. Authentication and authorisation
@@ -196,20 +300,50 @@ GET /api/v1/courses/a3f/runs?limit=20&cursor=eyJrIjoiLi4uIn0
 - Identity is OIDC (decision 3). Browsers and apps use the authorization code
   flow with PKCE against the OIDC provider, then call the API with
   `Authorization: Bearer <access token>`.
-- No session cookie, so no CSRF handling. Tokens are held in memory by the
-  client, not in `localStorage` _(assumed)_.
+- The access token is a JWT. Its claims include `sub`, `email`,
+  `email_verified` and `name` _(assumed: the provider is configured to put
+  them in the access token)_. The expected issuer (`iss`) and audience
+  (`aud`) come from deployment configuration, not constants in code
+  _(assumed: configuration, not an API-editable setting)_.
+- **One issuer.** Users may sign in with GitHub, a self-hosted Forgejo, Google,
+  Microsoft, Amazon or Meta (academic federations included). These do not all
+  behave as OIDC providers: GitHub, Amazon and Meta have no standard ID token,
+  and `auth_time` and `max_age` support differs. So the API trusts **one
+  issuer**, an identity broker that federates the upstream providers and
+  guarantees standard OIDC claims, `auth_time` and `max_age` _(assumed; the
+  broker product is not chosen)_.
+- **Broker choice** _(decided in review, subject to the Open point)_. The design
+  assumes self-hosted Keycloak: one node for a pilot, two at go-live, the realm
+  kept as code, and about Rs 5,000 to 10,000 a month at go-live
+  _(estimate, unverified)_. Forgejo is for authors (a login option and the
+  source of runs), not the issuer: it is not built as an identity provider and
+  probably lacks `max_age` and `auth_time`. A hosted service such as Auth0
+  (free tier of about 25,000 monthly active users) is acceptable for a pilot
+  only. **Open:** data residency. Auth0 has no India region to our knowledge,
+  and the platform keeps personal data in ap-south-1, so a hosted issuer
+  outside India needs a compliance decision before real learner data arrives.
+  Swapping the broker is configuration only (`iss`, `aud`), as long as it gives
+  the standard claims, `auth_time` and `max_age`.
+- No session cookie on the API, so no CSRF handling. Tokens are held in memory
+  by the client, not in `localStorage` _(assumed)_. The one cookie in the system
+  is the content-host cookie for gated items (flow 3). It is read-only,
+  path-scoped, and never accepted by the API.
 - On **every** call the API:
   1. Verifies the token: signature against the provider's keys (cached),
      `iss`, `aud`, `exp`, `nbf`.
   2. Looks up the User by `sub` (`oidc_subject`).
   3. Refuses a `suspended`, `erasure_pending` or `erased` User with
-     `403 user-suspended` (or `404` for erased) _(assumed)_.
+     `403 user-suspended` (or `404` for erased) _(assumed)_. An
+     `erasure_pending` User may still call `GET /users/me` and poll their
+     erasure Job _(assumed)_.
 - The API stores no tokens. Logout is done at the provider. Access tokens are
   short-lived (minutes) _(assumed)_.
 - **Anonymous calls** (no `Authorization` header) are allowed only on public
-  reads: the course catalogue, teasers, the outline and `public_base` of
-  public Runs, and `/healthz`. A bad token is never treated as anonymous: it
-  gets `401`.
+  reads: the catalogue (`GET /courses`, `POST /courses/search`, `GET /orgs`,
+  `GET /orgs/{id}`, `GET /orgs/{id}/courses`), Course and Run pages
+  (`GET /courses/{course}`, `GET /courses/{course}/runs`, `GET /runs/{run}`),
+  the outline and schedule of a visible Run, public items, and `/healthz`. A
+  bad token is never treated as anonymous: it gets `401`.
 - Workers and graders do not use this API with user tokens. They use IAM roles
   (data model, "Not roles").
 
@@ -245,13 +379,14 @@ allowed(user, permission, resource):
 ### On-boarding gate
 
 Until on-boarding is finished, a signed-in User can call only the
-`/users/me…` endpoints and public reads. Anything else gets
-`403 onboarding-required` _(assumed)_.
+`/users/me…` endpoints, `GET /jobs/{id}` for their own Jobs, and public
+reads. Anything else gets `403 onboarding-required` _(assumed)_.
 
 ## 3. Common objects
 
 Examples are trimmed. Every object also has `id`, `created_at` and, if
-mutable, `updated_at`.
+mutable, `updated_at`. AuditEvent has `occurred_at` instead. Roles and
+settings are addressed by `name` and `key`.
 
 **User** (`GET /users/me`)
 
@@ -266,26 +401,126 @@ mutable, `updated_at`.
   "status": "active",
   "onboarding": {
     "finished": true,
+    "finished_at": "2026-12-09T10:20:00+05:30",
     "ends_at": "2026-12-16T10:12:00+05:30",
-    "identity_locked_at": null
+    "identity_locked_at": null,
+    "consent_notices": [
+      {"purpose": "platform_use", "required": true,
+       "notice_version": "https://github.com/…/blob/<sha>/notices/platform.md",
+       "notice_sha256": "…"},
+      {"purpose": "marketing", "required": false,
+       "notice_version": "https://github.com/…/blob/<sha>/notices/marketing.md",
+       "notice_sha256": "…"}
+    ]
   },
   "grants": [
-    {"role": "run_auditor", "scope": {"type": "platform", "id": null}},
-    {"role": "learner", "scope": {"type": "run", "id": "…", "short": "a3f-0b2"}}
+    {"id": "…", "role": "run_auditor",
+     "scope": {"type": "platform", "id": null, "short": null},
+     "valid_from": "…", "valid_to": null},
+    {"id": "…", "role": "learner",
+     "scope": {"type": "run", "id": "…", "short": "a3f-0b2"},
+     "valid_from": "…", "valid_to": null}
+  ],
+  "notices": [
+    {"id": "…", "kind": "run", "text": "Run a3f-0b2 is paused.",
+     "created_at": "…", "read_at": null}
   ],
   "meta": {}
 }
 ```
+
+- `onboarding.finished` is true once `finished_at` is set.
+- `onboarding.consent_notices` is the current privacy notice per consent
+  purpose, the text the User must see before consenting. It comes from the
+  platform setting `consent_notices` _(assumed)_.
+- `grants` lists the caller's active grants.
+- `notices` lists the caller's unread Notices, newest first, at most 20
+  _(assumed)_. All Notices are at `GET /users/me/notices`.
+- The response carries an `ETag`, used by `PATCH /users/me`.
+- `GET /users/{id}` returns the same object for another User, without
+  `notices` and `onboarding.consent_notices`.
+
+**Notice** (one message to one User)
+
+```json
+{
+  "id": "…",
+  "kind": "consent",
+  "text": "The privacy notice for marketing changed. Please review it.",
+  "created_at": "2027-02-01T10:00:00+05:30",
+  "read_at": null
+}
+```
+
+`kind` is `consent` (a notice changed and needs consent again), `run` (a Run
+the User is enrolled in changed, for example it was paused), `account` (the
+User's account changed, for example an identity correction or a suspension)
+or `incident` (a breach notice, scenario 09) _(assumed)_. Notices are stored
+in a `notice` table (data model) _(assumed)_. They are made by the system;
+there is no API to create one.
+
+**Consent purpose.** `purpose` is one of `platform_use` (required to finish
+on-boarding) and `marketing` _(assumed)_. New purposes are added as enum
+values (additive).
+
+**Consent** (one ledger row)
+
+```json
+{
+  "id": "…",
+  "purpose": "marketing",
+  "action": "grant",
+  "notice_version": "https://github.com/…/blob/<sha>/notices/marketing.md",
+  "notice_sha256": "…",
+  "recorded_at": "2026-12-09T10:20:00+05:30",
+  "source": "web",
+  "given_by": null
+}
+```
+
+**Consent state** (one per purpose)
+
+```json
+{
+  "purpose": "marketing",
+  "required": false,
+  "granted": true,
+  "recorded_at": "2026-12-09T10:20:00+05:30",
+  "notice_version": "https://github.com/…/blob/<sha>/notices/marketing.md",
+  "notice_sha256": "…",
+  "current_notice": {"notice_version": "…", "notice_sha256": "…"},
+  "needs_consent": false
+}
+```
+
+`granted` and the notice fields come from the latest row for the purpose
+(`granted` false and the fields null if there is none). `current_notice` is the
+notice now offered. `needs_consent` is true when the latest grant was for an
+older notice.
+
+**Org**
+
+```json
+{
+  "id": "…",
+  "name": "Indian Institute of Example",
+  "kind": "hei",
+  "external_ref": null
+}
+```
+
+Returned with an `ETag`. `external_ref` is shown only to holders of
+`org.update` _(assumed)_.
 
 **Role grant**
 
 ```json
 {
   "id": "…",
-  "user": "6f1c…",
+  "user": {"id": "6f1c…"},
   "role": "author",
   "scope": {"type": "run", "id": "…", "short": "a3f-0b2"},
-  "granted_by": "…",
+  "granted_by": {"id": "…"},
   "valid_from": "2026-12-09T11:00:00+05:30",
   "valid_to": null
 }
@@ -293,7 +528,32 @@ mutable, `updated_at`.
 
 The create payload follows the data model's shape
 `{"user": USER_ID, "roles": [ROLE_1, ...]}` plus `scope`. It creates one grant
-per role.
+per role (section 5.2).
+
+**Role**
+
+```json
+{
+  "name": "course_moderator",
+  "permissions": ["run.approve", "run.reject", "role.grant:author", "role.grant:learner", "role.read"],
+  "updated_at": "…"
+}
+```
+
+Returned with an `ETag`. `name` follows `^[a-z][a-z0-9_]*$` _(assumed)_.
+
+**Setting**
+
+```json
+{
+  "key": "upload_part_size",
+  "value": 8388608,
+  "updated_by": {"id": "…"},
+  "updated_at": "…"
+}
+```
+
+Returned with an `ETag`. `value` is any JSON value, validated per key.
 
 **Course**
 
@@ -310,6 +570,10 @@ per role.
 }
 ```
 
+The Course's short form is its `slug`. Returned with an `ETag`. A Run summary
+is the Run without `certificate_rules`, `meta`, `approved_by` and
+`approved_at`.
+
 **Run**
 
 ```json
@@ -317,7 +581,8 @@ per role.
   "id": "…",
   "code": "0b2",
   "short": "a3f-0b2",
-  "course": {"id": "…", "code": "a3f", "slug": "intro-signals"},
+  "course": {"id": "…", "short": "intro-signals", "code": "a3f"},
+  "org": {"id": "…", "name": "…"},
   "name": "Jan 2027 batch",
   "status": "enrolling",
   "starts_at": "2027-01-10T09:00:00+05:30",
@@ -331,14 +596,18 @@ per role.
   "public_base": "https://<cdn-host>/public/runs/…/3/",
   "certificate_rules": {"...": "..."},
   "meta": {},
-  "approved_by": "…",
+  "approved_by": {"id": "…"},
   "approved_at": "2026-12-12T16:40:00+05:30"
 }
 ```
 
 `public_base` is set only when the Run has a public copy (see flow 3).
-`certificate_rules`, `meta`, `approved_by` and `approved_at` are shown only to
-callers with `run.write` or `run.approve` _(assumed)_.
+`current_rev` is `null` for a `draft` with no revision yet. Dates may be
+`null` while the Run is `draft`. `certificate_rules`, `meta`, `approved_by` and
+`approved_at` are shown only to callers with `run.write` or `run.approve`
+_(assumed)_. Returned with an `ETag`. When an action also started a Job, the
+response adds `"job": {"id": "…", "href": "/api/v1/jobs/…"}` (section 1,
+status codes).
 
 **Revision** (one entry of `run.revisions`)
 
@@ -346,18 +615,20 @@ callers with `run.write` or `run.approve` _(assumed)_.
 {
   "rev_no": 3,
   "at": "2027-01-14T18:05:00+05:30",
-  "by": "…",
+  "by": {"id": "…"},
   "note": "Fix typo in week 2 notes; extend quiz 1 deadline",
   "bundle_sha256": "9c1e…",
   "s3_prefix": "runs/…/3/",
   "item_ids": ["a3f-0b2-01", "a3f-0b2-02", "…"],
   "schedule": {"a3f-0b2-01": {"starts_at": "…", "ends_at": "…"}},
-  "question_bank_id": null,
+  "question_bank": {"id": "…", "name": "week-quizzes", "version_no": 2},
   "source_repo": "https://github.com/org/intro-signals",
   "source_commit": "4be1…",
   "manifest": {"...": "only with ?include=manifest"}
 }
 ```
+
+`question_bank` is `null` when the revision names none.
 
 **Outline item** (from `GET /runs/{run}/items`)
 
@@ -370,20 +641,52 @@ callers with `run.write` or `run.approve` _(assumed)_.
   "flags": {"teaser": false, "preview": true},
   "starts_at": "2027-01-17T09:00:00+05:30",
   "ends_at": null,
-  "read": {"allowed": true, "via": "public", "href": "https://<cdn-host>/public/runs/…/3/week-2/sampling/index.html"}
+  "read": {"allowed": true, "via": "public", "href": "https://<cdn-host>/public/runs/…/3/week-2/sampling/index.html", "expires_at": null}
 }
 ```
 
-`read.via` is `public`, `gated` or `none`. For `none`, `read.reason` gives the
-problem type that a read would return (`sign-in-required`,
-`enrolment-required`, `not-yet-available`). Items marked `hidden` in the
-manifest are left out, except for authors and moderators.
+Items marked `hidden` in the manifest are left out, except for authors and
+moderators.
+
+**ReadInfo** (the `read` member)
+
+| Field | Notes |
+|-------|-------|
+| `allowed` | Boolean. Whether the caller may read the item now |
+| `via` | `public`, `gated` or `none` |
+| `href` | `public`: the stable CDN URL under `public_base`. `gated` in the outline: the API item URL `/api/v1/runs/{run}/items/{item_id}`. `gated` in an item read: the one-time start URL on the content host (flow 3). `none`: `null` |
+| `expires_at` | Set only for a gated item read: when the start URL stops working (about 30 seconds). `null` otherwise |
+| `reason` | Only for `none`: the problem type a read would return (`sign-in-required`, `enrolment-required`, `not-yet-available`) |
+| `available_from` | Only with reason `not-yet-available` |
+
+**Item read** (`GET /runs/{run}/items/{item_id}` as JSON)
+
+```json
+{
+  "item_id": "a3f-0b2-07",
+  "read": {
+    "allowed": true,
+    "via": "gated",
+    "href": "https://<content-host>/g/start?t=<token>",
+    "expires_at": "2027-01-17T10:00:30+05:30"
+  }
+}
+```
+
+**SignedUrl** (a single signed file URL)
+
+```json
+{"url": "https://…", "expires_at": "2027-01-17T10:05:00+05:30"}
+```
+
+Used by `…/files?path=` as JSON, and by the certificate download.
 
 **Enrolment**
 
 ```json
 {
   "id": "…",
+  "user": {"id": "…"},
   "run": {"id": "…", "short": "a3f-0b2"},
   "status": "enrolled",
   "enrolled_at": "2026-12-20T12:00:00+05:30",
@@ -392,14 +695,101 @@ manifest are left out, except for authors and moderators.
 }
 ```
 
-**Job** (`202` responses)
+**Progress**
+
+```json
+{
+  "item_id": "a3f-0b2-07",
+  "state": "in_progress",
+  "last_position": 312,
+  "updated_at": "2027-01-18T20:14:00+05:30"
+}
+```
+
+**Certificate**
+
+```json
+{
+  "serial": "C-2027-000123",
+  "issued_at": "2027-04-12T10:00:00+05:30",
+  "status": "valid",
+  "download": {"url": "https://…", "expires_at": "…"}
+}
+```
+
+**Upload** (`GET /uploads/{id}`, and the `201` of an upload create)
+
+```json
+{
+  "id": "…",
+  "run": {"id": "…", "short": "a3f-0b2"},
+  "course": null,
+  "size_bytes": 2013265920,
+  "sha256": "9c1e5f…",
+  "part_size": 8388608,
+  "parts_total": 240,
+  "parts_received": [1, 2, 3, 7],
+  "status": "open",
+  "expires_at": "2026-12-11T15:15:00+05:30",
+  "job": null,
+  "created_by": {"id": "…"}
+}
+```
+
+- `run` is set for a bundle upload, `course` for a question-bank upload. The
+  other is `null`.
+- `sha256` is lowercase hex (`^[0-9a-f]{64}$`).
+- `parts_total` is `size_bytes / part_size`, rounded up. Every part but the
+  last must be exactly `part_size` bytes; the last may be shorter.
+- `parts_received` is read from S3 (`ListParts`) and is empty once the
+  upload is `complete`.
+- `status` is `open`, `complete`, `aborted` or `expired`.
+- `job` is the Job that used the upload, or `null`. An upload is used once.
+
+**Question bank** (one per name, from `GET /courses/{course}/question-banks`)
+
+```json
+{
+  "name": "week-quizzes",
+  "course": {"id": "…", "short": "intro-signals", "code": "a3f"},
+  "latest": { "...": "Question bank version, without question_ids" }
+}
+```
+
+**Question bank version**
+
+```json
+{
+  "id": "…",
+  "course": {"id": "…", "short": "intro-signals", "code": "a3f"},
+  "name": "week-quizzes",
+  "version_no": 2,
+  "sha256": "77ab…",
+  "question_ids": [
+    {"id": "q-001", "tags": ["sampling"], "difficulty": 2}
+  ],
+  "created_by": {"id": "…"},
+  "created_at": "…"
+}
+```
+
+The `id` is the `question_bank_id` a revision names. A client gets it from
+the result of the `qb.build` Job (`{"question_bank_id": "…", "version_no": 2}`)
+or from the version list. The questions, answer keys and `s3_key` are never
+returned.
+
+**Job** (`202` responses, and `GET /jobs/{id}`)
 
 ```json
 {
   "id": "…",
   "kind": "revision.build",
   "status": "processing",
+  "run": {"id": "…", "short": "a3f-0b2"},
+  "course": null,
+  "created_by": {"id": "…"},
   "created_at": "…",
+  "started_at": "…",
   "finished_at": null,
   "result": null,
   "problem": null,
@@ -411,8 +801,79 @@ manifest are left out, except for authors and moderators.
 `result` names what was made (for example `{"rev_no": 4}`). On failure,
 `problem` is a problem details object, the same as a synchronous error would
 have been. `warnings` carries non-blocking findings, such as WCAG failures.
-Jobs are polled at their `Location` _(assumed: polling now, webhooks are
-future)_.
+Jobs are polled at their `Location` (webhooks are future, section 6).
+
+`kind` is one of:
+
+| `kind` | Started by | `result` on success |
+|--------|------------|---------------------|
+| `revision.build` | `POST /runs/{run}/revisions` (`bundle`, `forge`) | `{"rev_no": 4}` |
+| `qb.build` | `POST /courses/{course}/question-banks/{name}/versions` | `{"question_bank_id": "…", "version_no": 2}` |
+| `run.purge` | `POST /runs/{run}/suspend`, or narrowing access | `{"purged": true}` |
+| `run.rebuild_public` | `POST /runs/{run}/restore`, a change of access, a new revision of a public Run | `{"rev_no": 4}` |
+| `run.status_move` | System, at the Run's dates | `{"from": "scheduled", "to": "enrolling"}` |
+| `certificate.issue` | System, when `certificate_rules` are met | `{"serial": "…"}` |
+| `user.erasure` | `POST /users/me/erasure` | `{"erased": true}` |
+| `system.identity_lock` | System, at `onboarding_ends_at` | `{"user": {"id": "…"}}` |
+
+**AuditEvent**
+
+```json
+{
+  "id": "…",
+  "occurred_at": "2027-01-14T18:05:00+05:30",
+  "actor": {"id": "…"},
+  "action": "revision.append",
+  "object": {"type": "run", "id": "…"},
+  "org": {"id": "…", "name": "…"},
+  "run": {"id": "…", "short": "a3f-0b2"},
+  "client_ip": "203.0.113.7",
+  "request_id": "01JF7X2Q9N3V8R6T4K5M0P1C2D",
+  "detail": {"rev_no": 4}
+}
+```
+
+The timestamp field is `occurred_at`. `actor` is `null` for system events.
+Searches filter on `actor` (a User id).
+
+**Audit `action` enum.** Dotted, lowercase, `noun.verb`. The same names are
+used in the data model and the scenarios.
+
+| `action` | Written when |
+|----------|--------------|
+| `user.create` | The first authenticated call creates the User (flow 1) |
+| `user.login` | The first call after a new sign-in, seen from the token's `auth_time` claim when the provider sends it. Otherwise login events come from the provider's own logs _(decided in review)_ |
+| `user.onboard` | `POST /users/me/onboarding` |
+| `user.update` | `PATCH /users/me` |
+| `user.identity_lock` | System, when the on-boarding window closes |
+| `user.identity_correct` | `POST /users/{id}/identity-correction` |
+| `user.suspend`, `user.unsuspend` | The admin actions |
+| `user.read` | `GET /users/{id}` by someone else |
+| `user.erasure_request` | `POST /users/me/erasure` |
+| `user.erase` | The `user.erasure` Job finishes |
+| `consent.grant`, `consent.withdraw` | A consent row is appended |
+| `role.grant`, `role.revoke` | A grant is created, or ended |
+| `role.create`, `role.update` | `POST /roles`, `PUT /roles/{name}` |
+| `org.update` | `PATCH /orgs/{id}` |
+| `course.create`, `course.update` | Course create and `PATCH` |
+| `run.create`, `run.update` | Run create and `PATCH` |
+| `run.submit`, `run.approve`, `run.reject`, `run.archive` | The state actions |
+| `run.suspend`, `run.restore` | The kill-switch (flow 5) |
+| `run.move` | System status move (`run.status_move` Job) |
+| `run.purge` | The public copy is removed and the CDN purged. `detail` holds the purge result |
+| `upload.create`, `upload.complete`, `upload.abort` | Upload calls (not parts) |
+| `revision.append` | A revision is appended |
+| `qb.append` | A question bank version is appended |
+| `enrolment.create`, `enrolment.reactivate`, `enrolment.withdraw`, `enrolment.remove` | Flow 4 |
+| `certificate.issue` | The `certificate.issue` Job issues one |
+| `setting.update` | `PUT /settings/{key}` |
+| `audit.search` | An audit search or list |
+
+Reserved for future scope: `certificate.revoke`, `consent.read`,
+`incident.open`, `incident.close`.
+
+Progress updates are not audited. The progress table keeps its own
+timestamps, and `certificate.issue` records the outcome _(decided in review)_.
 
 ## 4. Key flows
 
@@ -433,10 +894,10 @@ sequenceDiagram
         A->>D: Grant run_auditor at platform scope
         A->>D: AuditEvent user.create, role.grant
     end
-    A-->>B: User, onboarding.finished = false, notice links
+    A-->>B: User, onboarding.finished = false, consent notices
     B->>A: POST /users/me/onboarding (DOB, consents)
     A->>A: Check email_verified and email_pattern
-    A->>D: Set legal_name from token, DOB, consents
+    A->>D: Set legal_name from token, DOB, consents, onboarding_finished_at
     A-->>B: 200 User, onboarding.finished = true
     Note over D: At onboarding_ends_at a system job sets identity_locked_at
 ```
@@ -447,22 +908,23 @@ sequenceDiagram
    data model, for example `P7D`.
 2. The `run_auditor` grant at platform scope is created in the same
    transaction.
-3. `GET /users/me` returns the notice the User must see: its
-   `notice_version` (a commit permalink) and `notice_sha256`, for each consent
-   purpose.
+3. `GET /users/me` returns, in `onboarding.consent_notices`, the notice the
+   User must see for each consent purpose: its `notice_version` (a commit
+   permalink) and `notice_sha256`.
 4. `POST /users/me/onboarding` checks `email_verified` and `email_pattern`.
    If either fails, it returns `403 email-not-allowed` and nothing is saved.
    Otherwise it sets `legal_name` from the token's name claim, saves
-   `date_of_birth` (so `is_minor`), and appends the consent rows, all in one
-   transaction.
+   `date_of_birth` (so `is_minor`), appends the consent rows, and sets
+   `onboarding_finished_at`, all in one transaction. A grant of every
+   `required` purpose is needed, or `422 validation`.
 5. Inside the window, the User may submit on-boarding again: `legal_name` is
    re-read from the token, and `date_of_birth` and `apaar_abc_id` can change
    _(assumed)_. After the window, a system job sets `identity_locked_at`, and
    any identity change returns `409 identity-locked`. Only the audited admin
    path (`POST /users/{id}/identity-correction`) can change it then.
 6. A minor's on-boarding needs a guardian. The guardian model is future, so
-   for now a minor finishes on-boarding but cannot enrol. Minor management is
-   future work ([future.md](future.md)).
+   for now a minor finishes on-boarding but cannot enrol (decision 14, flow
+   4). Minor management is future work ([future.md](future.md)).
 
 ### Flow 2. Revision upload
 
@@ -477,13 +939,14 @@ sequenceDiagram
     participant Q as SQS
     participant W as Worker
     participant D as DB
-    C->>A: POST /runs/{run}/uploads (size, sha256)
+    C->>A: POST /runs/{run}/uploads (size_bytes, sha256)
     A->>S: CreateMultipartUpload (uploads bucket)
     A->>D: Upload row, status open
-    A-->>C: 201 upload_id, part_size, parts_total, expires_at
+    A-->>C: 201 Upload (id, part_size, parts_total, expires_at)
     loop each part, client side split
-        C->>A: PUT /uploads/{id}/parts/{n} (bytes, sha256)
+        C->>A: PUT /uploads/{id}/parts/{n} (bytes, Content-Digest)
         A->>S: UploadPart
+        A-->>C: 204, ETag
     end
     C->>A: POST /uploads/{id}/complete
     A->>S: CompleteMultipartUpload
@@ -513,36 +976,54 @@ sequenceDiagram
 Steps:
 
 1. `POST /runs/{run}/uploads` with `{"size_bytes": ..., "sha256": ...}`.
-   Needs `revision.append`. The API checks `size_bytes` against the platform
-   setting `upload_max_bytes`, opens an S3 multipart upload in the `uploads`
-   bucket, writes an `upload` row, and returns the `upload_id`, `part_size`
-   and `parts_total`.
+   Needs `revision.append`. `sha256` is the whole file's SHA-256 in lowercase
+   hex. The API checks `size_bytes` against the platform setting
+   `upload_max_bytes` (`413 upload-too-large` if over), opens an S3 multipart
+   upload in the `uploads` bucket, writes an `upload` row, and returns `201`
+   with the Upload: its `id`, `part_size`, `parts_total` and `expires_at`.
 2. The client splits the file into parts of `part_size` and sends each with
-   `PUT /uploads/{id}/parts/{n}` (raw bytes, header `Content-Digest` with the
-   part's SHA-256). The API streams each part to S3 and refuses a part whose
-   digest does not match. Parts may be sent in any order and in parallel, and
-   a part can be sent again. `GET /uploads/{id}` lists the parts received, so
-   an interrupted upload resumes. Then `POST /uploads/{id}/complete` makes the
-   API complete the S3 upload. Clients never write to S3 and only read through
-   signed URLs. Each part stays under the edge's request body limit, which is
-   the reason for the split.
+   `PUT /uploads/{id}/parts/{n}`: raw bytes, and the header
+   `Content-Digest: sha-256=:<base64 of the part's SHA-256>:` (RFC 9530).
+   Parts are numbered 1 to `parts_total`. Every part but the last must be
+   exactly `part_size` bytes; the last may be shorter. The API streams each
+   part to S3 and answers `204` with the part's `ETag`. It refuses:
+   - a part whose bytes do not match the digest: `422 digest-mismatch`;
+   - a part number outside 1 to `parts_total`, a wrong length, or a missing
+     `Content-Digest`: `422 validation`;
+   - a body longer than `part_size`: `413 upload-too-large`;
+   - any part after the upload is `expired` or `aborted`:
+     `409 upload-closed`.
+
+   Parts may be sent in any order and in parallel, and a part can be sent
+   again. `GET /uploads/{id}` lists the parts received, so an interrupted
+   upload resumes. Then `POST /uploads/{id}/complete` makes the API complete
+   the S3 upload and returns `200` with the Upload. Parts still missing give
+   `409 upload-incomplete` with `missing_parts`. Completing an upload that is
+   already `complete` returns `200` again _(assumed)_. Clients never write to
+   S3 and only read through signed URLs. Each part stays under the edge's
+   request body limit, which is the reason for the split.
 3. `POST /runs/{run}/revisions` with one of:
 
    ```json
    {"kind": "bundle", "upload_id": "…", "note": "…", "question_bank_id": null}
-   {"kind": "forge", "source_repo": "https://…", "source_commit": "4be1…", "note": "…"}
+   {"kind": "forge", "source_repo": "https://…", "source_commit": "4be1…", "note": "…", "question_bank_id": null}
    {"kind": "schedule", "schedule": {"a3f-0b2-07": {"starts_at": "…", "ends_at": "…"}}, "note": "…"}
    ```
 
-   - `bundle` and `forge` return `202` with a Job. For a `bundle` the upload
-     must be `complete` and belong to this Run. The API writes a `job` row with
-     status `queued`, and sends `{job_id}` to the build queue. It does not wait
-     for the build. The worker checks the whole-file `sha256` and fails the
-     Job with `validation` on a mismatch.
+   - `bundle` and `forge` return `202` with a Job (`revision.build`). For a
+     `bundle` the upload must be `complete` (`409 upload-incomplete` if
+     `open`, `409 upload-closed` if `aborted` or `expired`), unused, and
+     created for this Run (`409 upload-unusable` otherwise, including a
+     question-bank upload). The API writes a `job` row with status `queued`,
+     and sends `{job_id}` to the build queue. It does not wait for the build.
+     The worker checks the whole-file `sha256` and fails the Job with
+     `validation` on a mismatch.
+   - `question_bank_id` must name a version of a bank of the Run's Course, or
+     `422 validation`.
    - `schedule` is synchronous: it copies the current revision, replaces the
      schedule entries given, validates them, appends, and returns `201` with
-     the new Revision. Item ids do not change, so the integrity check cannot
-     fail.
+     the new Revision (`Location` `/runs/{run}/revisions/{rev_no}`). Item ids
+     do not change, so the integrity check cannot fail.
 4. A worker listening on the queue picks up the message, loads the `job` row
    and sets it `processing`. It validates the ZIP (path traversal, symlinks, size and
    file-count caps, expansion ratio, file-type whitelist), scans for malware,
@@ -584,10 +1065,12 @@ Reads take one of two paths:
 - **Public:** the CDN serves files from `public_base`. There is no API call
   per file, no signed URL and no schedule gate.
 - **Gated:** `GET /runs/{run}/items/{item_id}` checks access and schedule,
-  then redirects (`302`) to a short-lived signed S3 URL.
+  then redirects (`302`) to a start URL on the separate content host.
 
-The client first calls `GET /runs/{run}/items`. Each outline item says which
-path to use (`read.via`) and the `href`.
+A client finds Runs through the catalogue (`GET /courses`,
+`POST /courses/search`, `GET /courses/{course}/runs`), then calls
+`GET /runs/{run}/items`. Each outline item says which path to use
+(`read.via`) and the `href` (ReadInfo, section 3).
 
 **Run visibility.** A `draft`, `submitted` or `suspended` Run is `404` to
 everyone except holders of `run.write`, `run.approve` or `run.takedown` on
@@ -595,26 +1078,31 @@ it. For everyone else, the Run's teaser (summary, outline, teaser items) is
 always visible.
 
 **Decision table for one item of a visible Run.** Rows are tried top to
-bottom. The first that matches decides.
+bottom. The first that matches decides. The "Caller" column tests permissions
+on the Run (section 2), never role names. The audience value `run_auditor` is
+a Run setting; the check behind it is the permission.
 
 | # | Caller | Run access | Item | Result |
 |---|--------|------------|------|--------|
 | 1 | Any | Any | Not in current `item_ids` | `404` |
-| 2 | Holds `run.write` or `run.approve` on the Run | Any | Any, including `hidden` | Gated. No schedule gate |
+| 2 | Holds `run.write` or `run.approve` | Any | Any, including `hidden` | Gated. No schedule gate |
 | 3 | Any | Any | `hidden` | `404` |
 | 4 | Any, including anonymous | Any | `teaser` | Public |
-| 5 | Active `learner` grant on the Run | Any | `starts_at` passed | Gated |
-| 6 | Active `learner` grant on the Run | Any | `starts_at` not passed | `403 not-yet-available` |
+| 5 | Holds `content.read_enrolled` | Any | `starts_at` passed | Gated |
+| 6 | Holds `content.read_enrolled` | Any | `starts_at` not passed | `403 not-yet-available` |
 | 7 | Any, including anonymous | `open`, audience `all` | Any | Public |
 | 8 | Any, including anonymous | `preview`, audience `all` | `preview` | Public |
-| 9 | `run_auditor` | `open`, audience `run_auditor` | `starts_at` passed | Gated |
-| 10 | `run_auditor` | `preview`, audience `run_auditor` | `preview`, `starts_at` passed | Gated |
-| 11 | `run_auditor` | `open` or `preview`, audience `run_auditor` | Readable by row 9 or 10 but not started | `403 not-yet-available` |
-| 12 | Anonymous | `open` or `preview`, audience `run_auditor` | Would be readable by row 9 or 10 | `401 sign-in-required` |
+| 9 | Holds `content.read` | `open`, audience `run_auditor` | `starts_at` passed | Gated |
+| 10 | Holds `preview.read` | `preview`, audience `run_auditor` | `preview`, `starts_at` passed | Gated |
+| 11 | Holds the permission of row 9 or 10 | `open` or `preview`, audience `run_auditor` | Matches row 9 or 10 but not started | `403 not-yet-available` |
+| 12 | Anonymous | `open` or `preview`, audience `run_auditor` | Would match row 9 or 10 when signed in | `401 sign-in-required` |
 | 13 | Any | Any | Anything else | `403 enrolment-required` (`401` if anonymous) |
 
 Notes:
 
+- `content.read_enrolled` is held only by `learner`. `content.read` and
+  `preview.read` are held by `run_auditor`, which every on-boarded User has
+  at platform scope. `learner` also holds `content.read`.
 - Row 2 lets authors and moderators check their work before go-live.
 - Rows 7 and 8 match the data model: public content has no schedule gate. An
   Org that wants the schedule to hold must use audience `run_auditor` or mode
@@ -625,12 +1113,60 @@ Notes:
 - A `learner` grant is active while the Enrolment is `enrolled` or
   `completed`. Withdrawal ends it (flow 4).
 
-**Signed URLs.** `GET /runs/{run}/items/{item_id}` returns `302` with a
-signed URL valid for 5 minutes _(assumed)_, or with
-`Accept: application/json`, `{"url": ..., "expires_at": ...}`. An item that is
-more than one file (a web page with images and scripts) is read file by file
-through `GET /runs/{run}/items/{item_id}/files/{path}`, each a `302` to its own
-signed URL _(assumed, see section 7)_.
+**Public items through the API.** For an item the table resolves as Public,
+`GET /runs/{run}/items/{item_id}` returns `200` with the Item read JSON,
+`read.via` `public` and `read.href` on the CDN, whatever the `Accept` header.
+There is no redirect, because the CDN URL is stable and the client should use
+it directly.
+
+**Gated items: proxy, cookie and a separate content host** _(decided in
+review)_. Gated files are author-supplied HTML and JavaScript, so they are
+served from a separate origin (`<content-host>`, for example `content.<domain>`),
+never from the API's origin. No S3 URL ever reaches the client.
+
+1. `GET /runs/{run}/items/{item_id}` checks access and schedule, then returns
+   `302` to `read.href`, or, with `Accept: application/json`, `200` with the
+   Item read JSON. `read.href` is a **start URL**
+   `https://<content-host>/g/start?t=<token>` _(assumed shape)_. The token is
+   signed and names the user, Run, revision, item and an expiry about 30
+   seconds ahead _(assumed)_. It is not tracked for single use.
+2. The reverse proxy verifies the token's signature locally, with no API call.
+   It sets a cookie and redirects (`302`) to
+   `/g/<run_id>/<rev_no>/<item path>/`. The cookie is `HttpOnly`, `Secure`,
+   `SameSite=Lax`, scoped to that path, and valid for 5 minutes _(assumed)_.
+3. Every later request (the page, `fig1.png`, `js/app.js`, a video range) sends
+   the cookie, so relative URLs work without an `Authorization` header. For each
+   request the proxy verifies the cookie locally (a bad cookie is refused
+   without an API call), then asks the API through an internal auth subrequest
+   (`auth_request` or `forward_auth`). The API checks permission, Run state,
+   schedule, enrolment and suspension, and answers `200` with the S3 key in a
+   header, or `401` or `403`. The proxy then fetches the object from private S3
+   through a VPC gateway endpoint (the bucket policy allows only that endpoint,
+   so no request signing) and streams it back. The API never reads the bytes.
+4. The proxy caches an allow for 30 seconds per user and item _(assumed)_, so a
+   suspension or withdrawal takes effect within that time. On every allowed
+   request it re-issues the cookie, so the 5 minutes slide while the page is in
+   use and a long video needs no client code.
+5. Responses carry `Cache-Control: private, no-store`, so Cloudflare never
+   caches gated files. The proxy limits requests and bandwidth per user, and
+   Cloudflare rate-limits `/g/start`.
+
+The internal auth endpoint (for example `GET /internal/gated-auth`) is on the
+private network only and is not part of the public OpenAPI file. A client that
+is not a browser may send `Authorization: Bearer` to the content host instead
+of the cookie _(assumed)_; the same auth subrequest applies.
+
+This does not reopen decision 8. For clients that need one file at a time,
+`GET /runs/{run}/items/{item_id}/files?path=<path inside the item>` returns
+`302` to that file's address on the content host (the same start-URL flow), or
+a SignedUrl as JSON with `Accept: application/json`. `path` is a query
+parameter because OpenAPI cannot express a path parameter with several
+segments. It must stay inside the item, or `404`.
+
+Latency, as estimates: the first file of an item costs one extra redirect and
+a new connection to the content host (about 100 to 200 ms in total). Later
+files cost the cookie check and the auth subrequest (about 2 to 10 ms, less
+with the cache).
 
 **Public copy.** A worker keeps `public/runs/<run_id>/<rev_no>/` in step with
 the access settings:
@@ -652,68 +1188,98 @@ Files under a `rev_no` are immutable and cached long.
 In one transaction the API:
 
 1. Checks the User is active and on-boarding is finished.
-2. Checks the Run is visible, and `enrol_opens_at <= now() < enrol_closes_at`.
+2. Refuses a minor (`is_minor`) with `403 minor-enrolment-blocked`. Minors
+   cannot enrol until the guardian model exists (decision 14).
+3. Checks the Run is visible, and `enrol_opens_at <= now() < enrol_closes_at`.
    The status may be `scheduled`, `enrolling` or `running`: the window
-   decides, not the status _(assumed)_. Else `409 enrolment-closed`.
-3. Checks `capacity`, if set, against active Enrolments. Else `409 run-full`.
-4. Checks there is no active Enrolment. Else `409 already-enrolled`.
-5. Creates the Enrolment (`status` `enrolled`, `source` `self`, `joined_rev`
-   = `current_rev`), or reactivates a `withdrawn` one, because
-   `(user_id, run_id)` is unique _(assumed)_.
-6. Creates the `learner` grant at Run scope, `granted_by` the User
+   decides, not the status (decided, section 7 item 11). Else
+   `409 enrolment-closed`.
+4. Checks `capacity`, if set, against active Enrolments. Else `409 run-full`.
+5. Checks there is no active Enrolment. Else `409 already-enrolled`.
+6. Creates the Enrolment (`status` `enrolled`, `source` `self`, `joined_rev`
+   = `current_rev`), or reactivates a `withdrawn` or `removed` one, because
+   `(user_id, run_id)` is unique. Reactivation keeps the row and its
+   progress, and sets `status` `enrolled`, `enrolled_at` now, `joined_rev`
+   the current revision and `source` `self` _(assumed)_.
+7. Creates the `learner` grant at Run scope, `granted_by` the User
    themselves _(assumed)_.
-7. Writes AuditEvents `enrolment.create` and `role.grant`.
+8. Writes AuditEvents `enrolment.create` (or `enrolment.reactivate`) and
+   `role.grant`.
 
-Returns `201` with the Enrolment.
+Returns `201` with the Enrolment for a first enrolment (`Location`
+`/enrolments/{id}`), and `200` with the Enrolment for a reactivation.
+
+**Grant by a moderator.** A holder of `role.grant:learner` (for example a
+`course_moderator`) may grant `learner` through `POST /role-grants`. Every
+`learner` grant has an Enrolment, so in the same transaction the API creates
+the Enrolment (or reactivates a `withdrawn` or `removed` one) with `source`
+`admin`. This path bypasses the enrolment window and `capacity`, and is
+audited (`role.grant`, `enrolment.create` or `enrolment.reactivate`)
+_(assumed)_. The other checks hold: `learner` is granted at Run scope only
+(`422 validation`), a minor is refused (`403 minor-enrolment-blocked`)
+_(assumed)_, and an active Enrolment gives `409 already-enrolled`.
 
 **Withdraw:** `POST /enrolments/{id}/withdraw`. Owner only. In one
 transaction: `status` becomes `withdrawn`, the `learner` grant gets
 `valid_to = now()`, AuditEvents are written. Progress and attempts stay. The
-User keeps reading what `run_auditor` allows.
+User keeps reading what `run_auditor` allows. Returns `200` with the
+Enrolment.
 
 **Removal** by a moderator is ending the `learner` grant through
 `POST /role-grants/{id}/end`. The API then sets the Enrolment to `removed` in
-the same transaction _(assumed)_.
+the same transaction _(assumed)_. A `removed` User may enrol again later,
+which reactivates the same row, as above.
 
 ### Flow 5. Takedown
 
-**Suspend:** `POST /runs/{run}/suspend` with `{"reason": "..."}` and
-`If-Match`. Needs `run.takedown` (Org admin or platform admin).
+**Suspend:** `POST /runs/{run}/suspend` with `{"reason": "..."}`. Needs
+`run.takedown` (Org admin or platform admin). No `If-Match` (section 1).
 
 1. In one transaction: `status` becomes `suspended`, the previous status is
    kept (`meta.suspended_from`), and an AuditEvent `run.suspend`
    records the reason.
 2. From that moment the API returns `404` for the Run to everyone without
-   `run.write`, `run.approve` or `run.takedown`. No new enrolments, attempts,
-   progress or posts.
-3. A Job deletes the public copy and purges the CDN cache for
+   `run.write`, `run.approve` or `run.takedown`. No new enrolments, attempts
+   or progress.
+3. A Job (`run.purge`) deletes the public copy and purges the CDN cache for
    `public/runs/<run_id>/` (by prefix, or by URL list if the provider plan
-   lacks prefix purge). The response is `200` with the Run and the Job id.
-   Until the purge finishes, the CDN may still serve cached files. That
-   latency is noted in [future.md](future.md).
+   lacks prefix purge). The response is `200` with the Run and its `job`
+   member (section 1, status codes). Until the purge finishes, the CDN may
+   still serve cached files. That latency is noted in
+   [future.md](future.md).
 
 **Restore:** `POST /runs/{run}/restore` with `{"reason": "..."}`. Needs
-`run.restore`. The status returns to the kept one, the public copy is
-rebuilt if the access settings call for it, and an AuditEvent is written.
+`run.restore`. The status returns to `meta.suspended_from`. If that status is
+no longer valid for the dates, the Run goes to the status the dates imply
+(section 5.4) _(assumed)_. A Job (`run.rebuild_public`) rebuilds the public
+copy if the access settings call for it, and an AuditEvent `run.restore` is
+written. The response is `200` with the Run and its `job` member.
 
 ## 5. Endpoints
 
 Permission names follow the Role table in the data model. "Owner" means the
 User the resource belongs to. All paths are under `/api/v1`.
 
+The **Headers** column gives the request headers each call takes, by the rules
+of section 1: `If-Match` is required on `PATCH` and `PUT` of a mutable
+resource; `Idempotency-Key` is optional on every `POST` that creates, starts a
+Job or acts. "None" means neither.
+
 ### 5.1 Identity and consent
 
-| Call | Purpose | Permission |
-|------|---------|------------|
-| `GET /users/me` | Profile, grants, on-boarding state, notices to show | Signed in |
-| `POST /users/me/onboarding` | Finish (or redo, inside the window) on-boarding. Flow 1 | Signed in |
-| `PATCH /users/me` | Edit `meta`. `date_of_birth`, `apaar_abc_id` only inside the window | Signed in, `If-Match` |
-| `GET /users/me/consents` | Current state per purpose, and the history | Signed in |
-| `POST /users/me/consents` | Append a grant or withdrawal | Signed in |
-| `POST /users/me/erasure` | Ask for erasure. Sets `erasure_pending`. `202` | Signed in |
-| `GET /users/{id}` | Read another User. Audited | `user.read` |
-| `POST /users/{id}/suspend`, `/unsuspend` | With a reason. Audited | `user.suspend` |
-| `POST /users/{id}/identity-correction` | Change locked fields, with a reason. Audited | `user.correct_identity` |
+| Call | Purpose | Permission | Headers |
+|------|---------|------------|---------|
+| `GET /users/me` | Profile, grants, on-boarding state, notices to show | Signed in | None |
+| `POST /users/me/onboarding` | Finish (or redo, inside the window) on-boarding. Flow 1. `200` User | Signed in | `Idempotency-Key` (optional) |
+| `PATCH /users/me` | Edit `meta`. `date_of_birth`, `apaar_abc_id` only inside the window. `200` User | Signed in | `If-Match` |
+| `GET /users/me/consents` | Current state per purpose, and the history | Signed in | None |
+| `POST /users/me/consents` | Append a grant or withdrawal. `201` Consent | Signed in | `Idempotency-Key` (optional) |
+| `GET /users/me/notices` | All Notices, newest first | Signed in | None |
+| `POST /users/me/notices/{id}/read` | Set `read_at`. `204` | Owner | `Idempotency-Key` (optional) |
+| `POST /users/me/erasure` | Ask for erasure. Sets `erasure_pending`. `202` Job (`user.erasure`) | Signed in | `Idempotency-Key` (optional) |
+| `GET /users/{id}` | Read another User. Audited | `user.read` | None |
+| `POST /users/{id}/suspend`, `/unsuspend` | With a reason. Audited. `200` User | `user.suspend` | `Idempotency-Key` (optional) |
+| `POST /users/{id}/identity-correction` | Change locked fields, with a reason. Audited. `200` User | `user.correct_identity` | `Idempotency-Key` (optional) |
 
 `POST /users/me/onboarding` body:
 
@@ -733,19 +1299,81 @@ The `notice_version` and `notice_sha256` sent must be the ones the server
 offered, or `422`. The server sets `recorded_at` and `source` (from the
 client the token was issued to) _(assumed)_.
 
+`GET /users/me/consents` returns the state of every purpose, and one page of
+the history (Consent rows, newest first):
+
+```json
+{
+  "state": [ { "...": "Consent state, one per purpose" } ],
+  "items": [ { "...": "Consent" } ],
+  "next_cursor": null
+}
+```
+
+The cursor pages `items` only. `state` is always whole.
+
+`POST /users/me/consents` body, one row per call:
+
+```json
+{
+  "purpose": "marketing",
+  "action": "withdraw",
+  "notice_version": "https://github.com/…/blob/<sha>/notices/marketing.md",
+  "notice_sha256": "…"
+}
+```
+
+It returns `201` with the Consent row. There is no `Location`: rows are read
+through the list. The notice must be the current one for the purpose, or
+`422 validation`. Withdrawing `platform_use` is not done here (`422
+validation`); it is erasure, through `POST /users/me/erasure` (scenario 08)
+_(assumed)_.
+
+`POST /users/me/erasure` takes no body. It needs a recent sign-in: the token's
+`auth_time` must be within the last 300 seconds _(assumed)_, or the call
+returns `401 reauthentication-required` with `max_age=300` in
+`WWW-Authenticate`, and the client sends the user back to the issuer with
+`max_age=300` and retries. The same rule applies to
+`POST /users/{id}/identity-correction` (the admin's own `auth_time`). It is
+checked in the API, against the claim from the broker _(decided in review)_.
+
+`POST /users/{id}/suspend` and `/unsuspend` body:
+
+```json
+{"reason": "Repeated abuse reported by the Org"}
+```
+
+`POST /users/{id}/identity-correction` body. At least one field besides
+`reason`:
+
+```json
+{
+  "legal_name": "Asha R. Rao",
+  "date_of_birth": "2004-05-17",
+  "reason": "Spelling error; checked against the degree certificate"
+}
+```
+
+The AuditEvent `user.identity_correct` records the old and new values and the
+reason. The User gets a Notice of kind `account`.
+
 `user.read` is in the Role table, held by `platform_admin`, `privacy_officer`
-and `org_admin` (for members of the Org) _(assumed)_.
+and `org_admin` (for members of the Org) (decided, section 7 item 3).
 
 ### 5.2 Roles and grants
 
-| Call | Purpose | Permission |
-|------|---------|------------|
-| `POST /role-grants` | Create grants. Body below | `role.grant:<role>` at a containing scope |
-| `POST /role-grants/search` | Filter by `user`, `role`, `scope`, `active` | `role.read` at the scope |
-| `GET /role-grants?user=&role=&scope_type=&scope_id=&active=` | Bot subset of the search | `role.read` at the scope |
-| `POST /role-grants/{id}/end` | Set `valid_to`, with a reason. Never deleted | `role.grant:<role>` |
-| `GET /roles`, `GET /roles/{name}` | List roles and their permissions | Signed in |
-| `PUT /roles/{name}` | Replace the permission list. Audited with old and new | `role.update` (platform), `If-Match` |
+| Call | Purpose | Permission | Headers |
+|------|---------|------------|---------|
+| `POST /role-grants` | Create one or several grants. Body below. `201` with an array | `role.grant:<role>` at a containing scope | `Idempotency-Key` (optional) |
+| `GET /role-grants/{id}` | One grant | `role.read` at a scope containing the grant's scope, or the grant's own User | None |
+| `POST /role-grants/search` | Filter by `user`, `role`, `scope_type`, `scope_id`, `active`, `valid_from`, `valid_to` | `role.read` at the scope | None |
+| `GET /role-grants?user=&role=&scope_type=&scope_id=&active=` | Bot subset of the search | `role.read` at the scope | None |
+| `POST /role-grants/{id}/end` | Set `valid_to`, with a reason. Never deleted. `200` Role grant | `role.grant:<role>` | `Idempotency-Key` (optional) |
+| `GET /roles`, `GET /roles/{name}` | List roles and their permissions. Not paged | Signed in | None |
+| `POST /roles` | Create a role. Audited. `201` Role | `role.update` (platform) _(assumed)_ | `Idempotency-Key` (optional) |
+| `PUT /roles/{name}` | Replace the permission list. Audited with old and new. `200` Role | `role.update` (platform) | `If-Match` |
+
+`POST /role-grants` body:
 
 ```json
 {
@@ -757,148 +1385,271 @@ and `org_admin` (for members of the Org) _(assumed)_.
 }
 ```
 
-- `scope.id` takes a UUID or the short form of a Course or Run.
+- `roles` holds one or more role names. One grant is made per role.
+- `scope.id` takes a UUID or the short form of a Course or Run. For platform
+  scope it is `null`.
 - `valid_from` null means now.
 - The call is all or nothing: if any role is not grantable by the caller, no
   grant is made (`403`).
+- It returns `201` with a JSON array of the Role grants made, in the order of
+  `roles`. There is no `Location` header, because there may be several; each
+  grant's `id` addresses it at `GET /role-grants/{id}`.
+- A `learner` grant also creates or reactivates the Enrolment (flow 4).
 - A User can always read their own grants through `GET /users/me`.
 - `role.read` is in the Role table, held by `org_admin`, `course_moderator`
-  and `platform_admin` at their scopes _(assumed)_.
+  and `platform_admin` at their scopes (decided, section 7 item 3).
+
+`POST /role-grants/{id}/end` body: `{"reason": "..."}`.
+
+`POST /roles` body, and `PUT /roles/{name}` body (without `name`):
+
+```json
+{"name": "teaching_assistant", "permissions": ["content.read", "role.read"]}
+```
+
+```json
+{"permissions": ["run.approve", "run.reject", "role.grant:author", "role.grant:learner", "role.read"]}
+```
+
+A role name that already exists gets `422 validation` on create
+_(assumed: no dedicated problem type)_. Unknown permission strings get
+`422 validation`.
 
 ### 5.3 Orgs and courses
 
-| Call | Purpose | Permission |
-|------|---------|------------|
-| `GET /orgs/{id}` | Name and kind | Public |
-| `PATCH /orgs/{id}` | Edit | `org.update`, `If-Match` |
-| `GET /orgs/{id}/courses` | The Org's catalogue | Public |
-| `POST /orgs/{id}/courses` | Create a Course. Body `{slug, title, summary, meta}`. Allocates `code` | `course.create` |
-| `GET /courses/{course}` | Teaser page: summary and current Runs | Public |
-| `PATCH /courses/{course}` | Edit `title`, `summary`, `meta`. `slug` and `code` never change | `course.update`, `If-Match` |
-| `GET /courses/{course}/runs?archive=true` | Runs of the Course. Without `archive`, current Runs only | Public, visible Runs only |
-| `GET /courses/{course}/runs/{rrr}` | One Run by its code inside the Course. Same object as `GET /runs/{run}` | As for `GET /runs/{run}` |
+| Call | Purpose | Permission | Headers |
+|------|---------|------------|---------|
+| `GET /orgs` | All Orgs, by `name` | Public | None |
+| `GET /orgs/{id}` | One Org | Public | None |
+| `PATCH /orgs/{id}` | Edit `name`, `external_ref`. `200` Org | `org.update` | `If-Match` |
+| `GET /orgs/{id}/courses` | The Org's catalogue | Public | None |
+| `POST /orgs/{id}/courses` | Create a Course. Body `{slug, title, summary, meta}`. Allocates `code`. `201` Course | `course.create` | `Idempotency-Key` (optional) |
+| `GET /courses` | The catalogue: visible Courses that have a current Run, each with its current Runs. Sorted by `title` | Public | None |
+| `GET /courses?org=&q=` | Bot subset of the search | Public | None |
+| `POST /courses/search` | Catalogue search. Filters and sort in section 1 | Public | None |
+| `GET /courses/{course}` | Teaser page: summary and current Runs | Public | None |
+| `PATCH /courses/{course}` | Edit `title`, `summary`, `meta`. `slug` and `code` never change. `200` Course | `course.update` | `If-Match` |
+| `GET /courses/{course}/runs?archive=true` | Runs of the Course. Without `archive`, current Runs only | Public, visible Runs only | None |
+| `GET /courses/{course}/runs/{rrr}` | One Run by its code inside the Course. Same object as `GET /runs/{run}` | As for `GET /runs/{run}` | None |
 
 Creating an Org is a platform admin task, done by seeding for now
 _(assumed)_. `course.update` is in the Role table, held by `org_admin`, and by
-`author` at Course scope _(assumed)_.
+`author` at Course scope (decided, section 7 item 3).
+
+**Catalogue rules.**
+
+- A Course is in `GET /courses` when at least one of its Runs is current
+  (`scheduled`, `enrolling` or `running`).
+- `POST /courses/search` defaults `run_status` to those three. It may ask for
+  `closed` and `archived` too, to find the archive. `draft`, `submitted` and
+  `suspended` are never matched, whoever asks.
+- The Run filters (`run_status` and the date ranges) match a Course when one
+  of its Runs meets all of them together _(assumed)_.
+- Each result is a Course with its `current_runs`, as in
+  `GET /courses/{course}`.
+- `GET /courses` and `GET /orgs` are cached at the edge like other catalogue
+  pages (flow 3).
+
+`PATCH /orgs/{id}` body (merge patch):
+
+```json
+{"name": "Indian Institute of Example, Kanpur", "external_ref": "AISHE-U-0123"}
+```
+
+`kind` is set when the Org is created and is not changed through the API
+_(assumed)_.
 
 ### 5.4 Runs
 
-| Call | Purpose | Permission |
-|------|---------|------------|
-| `POST /courses/{course}/runs` | Create a `draft` Run. Allocates `code`. Creator gets `author` and `course_moderator` on it | `run.create` |
-| `GET /runs/{run}` | The Run | Visible Runs |
-| `PATCH /runs/{run}` | `name`, dates, `capacity`, `certificate_rules`, `meta`, `access_mode`, `access_audience` | `run.write`, `If-Match` |
-| `POST /runs/{run}/submit` | `draft` to `submitted` | `run.submit` |
-| `POST /runs/{run}/approve` | `draft` or `submitted` to `scheduled` | `run.approve` |
-| `POST /runs/{run}/reject` | `submitted` to `draft`, with a reason | `run.reject` |
-| `POST /runs/{run}/archive` | `closed` to `archived` | `run.write` _(assumed)_ |
-| `POST /runs/{run}/suspend`, `/restore` | Kill-switch. Flow 5 | `run.takedown`, `run.restore` |
+| Call | Purpose | Permission | Headers |
+|------|---------|------------|---------|
+| `POST /courses/{course}/runs` | Create a `draft` Run. Allocates `code`. Creator gets `author` and `course_moderator` on it. `201` Run | `run.create` | `Idempotency-Key` (optional) |
+| `GET /runs/{run}` | The Run | Visible Runs | None |
+| `PATCH /runs/{run}` | `name`, dates, `capacity`, `certificate_rules`, `meta`, `access_mode`, `access_audience`. `200` Run (with `job` if access changed) | `run.write` | `If-Match` |
+| `POST /runs/{run}/submit` | `draft` to `submitted`. `200` Run | `run.submit` | `Idempotency-Key` (optional) |
+| `POST /runs/{run}/approve` | `draft` or `submitted` to `scheduled` (or a later status, below). `200` Run | `run.approve` | `Idempotency-Key` (optional) |
+| `POST /runs/{run}/reject` | `submitted` to `draft`, with a reason. `200` Run | `run.reject` | `Idempotency-Key` (optional) |
+| `POST /runs/{run}/archive` | `closed` to `archived`. `200` Run | `run.write` _(assumed)_ | `Idempotency-Key` (optional) |
+| `POST /runs/{run}/suspend`, `/restore` | Kill-switch. Flow 5. `200` Run with `job` | `run.takedown`, `run.restore` | `Idempotency-Key` (optional) |
 
-**Run states.** State actions take `If-Match` and write an AuditEvent.
+`POST /courses/{course}/runs` body. Only `name` is required; every other field
+may be set later by `PATCH`:
+
+```json
+{
+  "name": "Jan 2027 batch",
+  "starts_at": "2027-01-10T09:00:00+05:30",
+  "ends_at": "2027-04-10T23:59:00+05:30",
+  "enrol_opens_at": "2026-12-15T09:00:00+05:30",
+  "enrol_closes_at": "2027-01-20T23:59:00+05:30",
+  "capacity": null,
+  "access_mode": "closed",
+  "access_audience": null,
+  "certificate_rules": null,
+  "meta": {}
+}
+```
+
+It returns `201` with the Run (`Location` `/runs/{short}`), `status` `draft`
+and `current_rev` `null`. Absent fields default to `null`, and `access_mode`
+defaults to `closed` _(assumed)_.
+
+`POST /runs/{run}/reject` and `POST /runs/{run}/suspend`, `/restore` body:
+
+```json
+{"reason": "Licence of week 3 videos not cleared"}
+```
+
+`submit`, `approve` and `archive` take no body.
+
+**Run states.** State actions write an AuditEvent. They take no `If-Match`
+(section 1).
 
 | From | To | By |
 |------|----|----|
 | `draft` | `submitted` | `run.submit` |
-| `draft`, `submitted` | `scheduled` | `run.approve`. Needs `current_rev` ≥ 1 and all dates set |
+| `draft`, `submitted` | `scheduled`, or the status the dates imply | `run.approve`. Needs `current_rev` ≥ 1 and all dates set |
 | `submitted` | `draft` | `run.reject` |
 | `scheduled` | `enrolling` | System, at `enrol_opens_at` |
 | `scheduled`, `enrolling` | `running` | System, at `starts_at` |
 | `running` | `closed` | System, at `ends_at` (never, if self-paced) |
-| `closed` | `archived` | `run.write` |
+| `closed` | `archived` | `run.write` _(assumed)_ |
 | Any but `draft` and `suspended` | `suspended` | `run.takedown` |
-| `suspended` | The kept status | `run.restore` |
+| `suspended` | The kept status, or the status the dates imply | `run.restore` |
 
-System moves are made by a scheduled job, with a null actor in AuditEvent. A
-wrong move returns `409 invalid-transition`.
+- **Approve preconditions.** `current_rev` must be 1 or more, and
+  `starts_at`, `enrol_opens_at` and `enrol_closes_at` must be set. A `null`
+  `ends_at` counts as set: the Run is self-paced _(assumed)_. Otherwise the
+  call gets `409 invalid-transition` with `missing`, the list of what is not
+  set, for example `["current_rev", "enrol_opens_at"]`.
+- **The status the dates imply** at a time `t`: `closed` if `ends_at` is set
+  and `t >= ends_at`; else `running` if `t >= starts_at`; else `enrolling`
+  if `t >= enrol_opens_at`; else `scheduled`.
+- **Late approval.** Approving after `enrol_opens_at` goes straight to
+  `enrolling` _(assumed)_, and after `starts_at` straight to `running`
+  _(assumed)_, by the rule above. There is no extra system move.
+- **Restore.** The status returns to `meta.suspended_from`. If that was
+  `scheduled`, `enrolling` or `running` and the dates now imply a later
+  status, the Run goes to that one instead _(assumed)_. `submitted` and
+  `archived` return as they were.
+- **`archived`** marks a `closed` Run as no longer maintained. It does not
+  change access. The Course archive (`GET /courses/{course}/runs?archive=true`)
+  lists `closed` and `archived` Runs alike.
+
+System moves are made by a scheduled job (`run.status_move`), with a null
+actor in AuditEvent (`run.move`). A wrong move returns
+`409 invalid-transition`.
 
 **`PATCH` rules.**
 
 - `access_audience` must be null when `access_mode` is `closed`, and set
   otherwise (`422`).
-- Changing `access_mode` or `access_audience` starts a Job that rebuilds or
-  removes the public copy. Narrowing access also purges the CDN. The response
-  carries the Job id.
+- Changing `access_mode` or `access_audience` starts a Job
+  (`run.rebuild_public`) that rebuilds or removes the public copy. Narrowing
+  access also purges the CDN. The response is `200` with the Run and its
+  `job` member.
 - `certificate_rules` is validated against its JSON schema. Every change is
   audited with old and new values.
 - Dates can change at any time. That is Org discipline (data model).
 
 ### 5.5 Uploads and revisions
 
-| Call | Purpose | Permission |
-|------|---------|------------|
-| `POST /runs/{run}/uploads` | Open a multipart upload. Flow 2 | `revision.append` |
-| `PUT /uploads/{id}/parts/{n}` | Send part `n` (raw bytes, `Content-Digest`). Idempotent | The upload's creator |
-| `GET /uploads/{id}` | Status and the parts received | The upload's creator |
-| `POST /uploads/{id}/complete` | Complete the upload | The upload's creator |
-| `DELETE /uploads/{id}` | Abort and delete the parts | The upload's creator |
-| `POST /runs/{run}/revisions` | Append a revision: `bundle`, `forge` (`202`), or `schedule` (`201`) | `revision.append` |
-| `GET /runs/{run}/revisions` | History, newest first. `manifest` left out | `run.write` or `run.approve` |
-| `GET /runs/{run}/revisions/{rev_no}?include=manifest` | One revision | `run.write` or `run.approve` |
-| `GET /runs/{run}/schedule` | `item_id` to `{starts_at, ends_at}`, current revision | As for the outline |
-| `GET /jobs/{id}` | Job status | The Job's creator, or `run.write` on its Run |
+| Call | Purpose | Permission | Headers |
+|------|---------|------------|---------|
+| `POST /runs/{run}/uploads` | Open a multipart upload. Flow 2. `201` Upload | `revision.append` | `Idempotency-Key` (optional) |
+| `PUT /uploads/{id}/parts/{n}` | Send part `n` (raw bytes). Idempotent. `204` with `ETag` | The upload's creator | `Content-Digest` (required) |
+| `GET /uploads/{id}` | The Upload: status and the parts received | The upload's creator | None |
+| `POST /uploads/{id}/complete` | Complete the upload. `200` Upload | The upload's creator | `Idempotency-Key` (optional) |
+| `DELETE /uploads/{id}` | Abort and delete the parts. `204` | The upload's creator | None |
+| `POST /runs/{run}/revisions` | Append a revision: `bundle`, `forge` (`202`), or `schedule` (`201`) | `revision.append` | `Idempotency-Key` (optional) |
+| `GET /runs/{run}/revisions` | History, newest first. `manifest` left out | `run.write` or `run.approve` | None |
+| `GET /runs/{run}/revisions/{rev_no}?include=manifest` | One revision | `run.write` or `run.approve` | None |
+| `GET /runs/{run}/schedule` | `item_id` to `{starts_at, ends_at}`, current revision. One object | As for the outline | None |
+| `GET /jobs/{id}` | Job status | See below | None |
 
-`POST /runs/{run}/uploads` returns:
+`POST /runs/{run}/uploads` body:
 
 ```json
-{
-  "upload_id": "…",
-  "part_size": 8388608,
-  "parts_total": 240,
-  "expires_at": "2026-12-10T15:15:00+05:30"
-}
+{"size_bytes": 2013265920, "sha256": "9c1e5f…"}
 ```
+
+It returns `201` with the Upload (section 3), `Location` `/uploads/{id}`.
+
+- `size_bytes` above `upload_max_bytes` gets `413 upload-too-large`.
+- `DELETE` of an upload already used by a Job gets `409 upload-unusable`.
+  `DELETE` of an `aborted` or `expired` upload returns `204` again.
 
 The limits are platform settings, not constants: `upload_max_bytes` (default
 2 GiB), `upload_part_size` (default 8 MiB, at least 5 MiB because of S3, and
 below the edge's body limit), and `upload_expiry` (default `P1D`, after which
 an open upload is aborted). All are _(assumed)_ defaults. The `job` row
-records the upload, and a second use is refused. A lifecycle rule aborts
-incomplete multipart uploads and deletes objects after 7 days _(assumed)_.
-Question banks use the same bucket and endpoints, through
+records the upload, and a second use is refused (`409 upload-unusable`). A
+lifecycle rule aborts incomplete multipart uploads and deletes objects after 7
+days _(assumed)_. Question banks use the same bucket and endpoints, through
 `POST /courses/{course}/question-banks/{name}/uploads`.
+
+**`GET /jobs/{id}`** passes for the Job's creator; for `run.write` on the
+Job's Run (Run jobs); or for `qb.write` on the Job's Course (`qb.build`).
+System jobs with neither a Run nor a creator (`system.identity_lock`) are not
+readable through the API (`404`) _(assumed)_.
 
 **Question banks.** A revision may name a `question_bank_id`. Banks have their
 own upload flow, the same three steps:
 
-| Call | Purpose | Permission |
-|------|---------|------------|
-| `POST /courses/{course}/question-banks/{name}/uploads` | Open a multipart upload. Parts go to `/uploads/{id}/parts/{n}` | `qb.write` |
-| `POST /courses/{course}/question-banks/{name}/versions` | Body `{upload_id}`. `202` Job builds version n+1 | `qb.write` |
-| `GET /courses/{course}/question-banks`, `…/{name}/versions` | Names, versions, hashes and question ids. Never the questions | `qb.write` or `run.write` in the Course |
+| Call | Purpose | Permission | Headers |
+|------|---------|------------|---------|
+| `POST /courses/{course}/question-banks/{name}/uploads` | Open a multipart upload. Parts go to `/uploads/{id}/parts/{n}`. `201` Upload | `qb.write` | `Idempotency-Key` (optional) |
+| `POST /courses/{course}/question-banks/{name}/versions` | Body `{upload_id, note}`. `202` Job (`qb.build`) builds version n+1. A new `name` starts at version 1 | `qb.write` | `Idempotency-Key` (optional) |
+| `GET /courses/{course}/question-banks` | Bank names, each with its latest version | `qb.write` or `run.write` in the Course | None |
+| `GET /courses/{course}/question-banks/{name}/versions` | Versions, newest first, with hashes and question ids. Never the questions | `qb.write` or `run.write` in the Course | None |
+| `GET /courses/{course}/question-banks/{name}/versions/{version_no}` | One version | `qb.write` or `run.write` in the Course | None |
 
-Banks belong to a Course. `qb.write` on a bank passes for an `author` of any Run
-in that Course, or `author` at Course or Org scope (section 7, item 12).
+`POST …/versions` body:
+
+```json
+{"upload_id": "…", "note": "Add week 3 questions"}
+```
+
+The upload must be a `complete` bank upload of this Course, and unused
+(`409 upload-unusable` otherwise). A bank `name` follows the slug pattern.
+The Job's result carries the new `question_bank_id` and `version_no`
+(section 3). Banks belong to a Course. `qb.write` on a bank passes for an
+`author` of any Run in that Course, or `author` at Course or Org scope
+(section 7, item 12).
 
 ### 5.6 Reading content
 
-| Call | Purpose | Permission |
-|------|---------|------------|
-| `GET /runs/{run}/items` | Outline for the caller, with `read` per item. Flow 3 | Visible Run, anonymous allowed |
-| `GET /runs/{run}/items/{item_id}` | `302` to a signed URL, or JSON with `Accept` | Flow 3 table |
-| `GET /runs/{run}/items/{item_id}/files/{path}` | One file of a multi-file item | Flow 3 table |
+| Call | Purpose | Permission | Headers |
+|------|---------|------------|---------|
+| `GET /runs/{run}/items` | Outline for the caller, with `read` per item. Flow 3. Not paged | Visible Run, anonymous allowed | None |
+| `GET /runs/{run}/items/{item_id}` | Public item: `200` JSON. Gated item: `302` to the start URL on the content host, or `200` JSON with `Accept: application/json` | Flow 3 table | `Accept` (optional) |
+| `GET /runs/{run}/items/{item_id}/files?path=` | One file of a multi-file item: `302` to its address on the content host, or a SignedUrl as JSON | Flow 3 table | `Accept` (optional) |
 
 ### 5.7 Enrolment, progress, certificate
 
-| Call | Purpose | Permission |
-|------|---------|------------|
-| `POST /runs/{run}/enrolments` | Self-enrol. Flow 4 | Signed in, on-boarded |
-| `GET /users/me/enrolments` | The caller's Enrolments | Signed in |
-| `GET /enrolments/{id}` | One Enrolment | Owner |
-| `POST /enrolments/{id}/withdraw` | Withdraw. Flow 4 | Owner |
-| `GET /enrolments/{id}/progress` | All Progress rows | Owner |
-| `PUT /enrolments/{id}/progress/{item_id}` | `{state, last_position}` | Owner, with an active `learner` grant |
-| `GET /enrolments/{id}/certificate` | `{serial, issued_at, status, download_url}` | Owner |
+| Call | Purpose | Permission | Headers |
+|------|---------|------------|---------|
+| `POST /runs/{run}/enrolments` | Self-enrol. Flow 4. `201` new, `200` reactivated | Signed in, on-boarded | `Idempotency-Key` (optional) |
+| `GET /users/me/enrolments` | The caller's Enrolments | Signed in | None |
+| `GET /enrolments/{id}` | One Enrolment | Owner | None |
+| `POST /enrolments/{id}/withdraw` | Withdraw. Flow 4. `200` Enrolment | Owner | `Idempotency-Key` (optional) |
+| `GET /enrolments/{id}/progress` | All Progress rows | Owner | None |
+| `PUT /enrolments/{id}/progress/{item_id}` | `{state, last_position}`. `200` Progress | Owner, with `content.read_enrolled` on the Run | None _(assumed, see below)_ |
+| `GET /enrolments/{id}/certificate` | The Certificate | Owner, with `certificate.read_own` on the Run | None |
 
-- `PUT …/progress/{item_id}`: the item must be in the current `item_ids`,
-  not `hidden`, and readable by row 5 of the flow 3 table. The insert takes a
-  shared lock on the Run row, so it cannot race a revision append. `state`
-  moves only forward (`not_started`, `in_progress`, `done`) _(assumed)_.
+- `PUT …/progress/{item_id}` body `{"state": "in_progress", "last_position": 312}`.
+  It returns `200` with the Progress, whether the row was created or updated
+  _(assumed)_. The item must be in the current `item_ids`, not `hidden`, and
+  readable by row 5 of the flow 3 table. The insert takes a shared lock on
+  the Run row, so it cannot race a revision append. `state` moves only
+  forward (`not_started`, `in_progress`, `done`) _(assumed)_. A backward move
+  is ignored and the current row returned. Because of that, the call takes no
+  `If-Match`: two writers cannot lose a step _(assumed)_.
 - Moderators and authors see progress in aggregate only, through a later
-  reporting endpoint _(assumed, see section 7)_.
-- `download_url` is a short-lived signed URL to the PDF. `404` while there is
-  no certificate. Issuing is done by a worker when `certificate_rules` are
-  met _(assumed)_.
+  reporting endpoint. Reporting is out of scope now (section 6).
+- The Certificate's `download` is a short-lived SignedUrl to the PDF. `404`
+  while there is no certificate. Issuing is done by a worker (Job
+  `certificate.issue`) when `certificate_rules` are met _(assumed)_.
 
 ### 5.8 Forum
 
@@ -910,13 +1661,13 @@ design.
 
 ### 5.9 Platform
 
-| Call | Purpose | Permission |
-|------|---------|------------|
-| `GET /settings`, `GET /settings/{key}` | Read settings | `setting.update` |
-| `PUT /settings/{key}` | `{value}`. Validated per key. Audited with old and new | `setting.update`, `If-Match` |
-| `POST /audit-events/search` | Filter by `actor`, `action`, `object_type`, `object_id`, `from`, `to` | `audit.read` |
-| `GET /audit-events?object_id=&from=&to=` | Bot subset | `audit.read` |
-| `GET /healthz` | Liveness. No data, no auth | None |
+| Call | Purpose | Permission | Headers |
+|------|---------|------------|---------|
+| `GET /settings`, `GET /settings/{key}` | Read settings. Not paged | `setting.update` | None |
+| `PUT /settings/{key}` | `{value}`. Validated per key. Audited with old and new. `200` Setting | `setting.update` | `If-Match` |
+| `POST /audit-events/search` | Filter by `actor`, `action`, `object_type`, `object_id`, `org`, `run`, `occurred_at` | `audit.read` | None |
+| `GET /audit-events?actor=&action=&object_id=&from=&to=` | Bot subset. `from` and `to` bound `occurred_at` (`gte`, `lt`) | `audit.read` | None |
+| `GET /healthz` | Liveness. No data, no auth | None | None |
 
 `log_auditor` at Org or Run scope sees only events whose `org_id` or `run_id`
 falls inside the grant's scope. Platform-level events have both null and are
@@ -938,8 +1689,9 @@ See [future.md](future.md).
 
 ## 7. For review
 
-Points this draft had to decide or found missing. Items 1 to 5 are decided and
-recorded in the data model.
+Points this draft had to decide or found missing. Items 1 to 14 are decided
+and recorded in the data model. Item 15 is open. Items 16 and later are
+proposed, for review.
 
 1. **Jobs and uploads.** _Decided._ A `job` table (now in the data model), an
    SQS queue with a dead-letter queue for dispatch, and a dedicated `uploads`
@@ -957,11 +1709,13 @@ recorded in the data model.
 7. **`401`/`403` on items** of a visible Run, instead of `404`, because the
    outline already shows them. _Decided._ `404` stays for a Run the caller
    cannot see at all.
-8. **Multi-file items and uploads.** _Decided._ Gated multi-file items keep one
-   signed URL per file through `…/files/{path}`. Uploads go through the API in
+8. **Multi-file items and uploads.** _Decided._ Gated multi-file items are read one
+   file at a time through `…/files?path=`, or as a whole through the content
+   host (item 19). Uploads go through the API in
    parts split by the client, and S3 is read-only for clients. Part size, the
    size cap and the upload expiry are platform settings. This adds an `upload`
-   table (item 1 had none).
+   table (item 1 had none). (The path form became a `path` query parameter in
+   item 19; this decision stands.)
 9. **Schedule-only revisions** are synchronous. Bundle and forge revisions are
    jobs. _Decided._
 10. **Rollback.** There is no "make revision n current again". A hot-fix is a
@@ -973,7 +1727,7 @@ recorded in the data model.
     Run in the Course may write that Course's banks. Banks belong to a Course
     (`question_bank.course_id`), not an Org, and their endpoints are under
     `/courses/{course}/question-banks`. The rule is a condition on the check,
-    not a derived grant _(assumed)_.
+    not a derived grant.
 13. **Forum read** by `run_auditor`s on `open` Runs. _Decided._ Out of scope: the
     forum is a separate service.
 14. **Minors.** _Decided._ Minor management is future work (guardian model in
@@ -981,3 +1735,39 @@ recorded in the data model.
     cannot enrol.
 15. **Forge access** by the worker to private repositories: a deploy key, a
     forge app, or the author's token.
+16. **Catalogue.** _Proposed, for review._ `GET /courses` lists the visible
+    Courses that have a current Run, each with its current Runs, for anyone.
+    `POST /courses/search` filters by `org`, `q` (title and summary),
+    `run_status` and Run date ranges, and sorts by `title`, `created_at` or
+    `starts_at`. `GET /courses?org=&q=` is its bot subset. `GET /orgs` lists
+    the Orgs. All are public (section 5.3).
+17. **A Job on a `200`.** _Proposed, for review._ `suspend`, `restore`, and a
+    `PATCH /runs/{run}` that changes `access_mode` or `access_audience`,
+    return `200` with the Run plus a `job` member `{id, href}`. It is the one
+    case where a Job appears outside a `202` (section 1, status codes).
+18. **Reads by permission.** _Proposed, for review._ A new permission
+    `content.read_enrolled`, held only by `learner`. The flow 3 table now
+    tests permissions only: `content.read_enrolled` for enrolled reads,
+    `content.read` for `open` Runs with audience `run_auditor`, and
+    `preview.read` for `preview` Runs with that audience. `certificate.read_own`
+    guards the certificate endpoint. `attempt.create`, `consent.read`,
+    `erasure.process` and `incident.manage` are reserved for future scope.
+19. **Multi-file items and gated serving.** _Decided._ `…/files?path=` replaces
+    `…/files/{path}`, because OpenAPI cannot express a path parameter with
+    several segments. In a browser, the item read returns a start URL on a
+    separate content host. A short-lived token there sets a path-scoped,
+    `HttpOnly` cookie. The reverse proxy then checks each file with the API
+    and streams it from private S3, so no S3 URL reaches the client (flow 3).
+    Decision 8 stands.
+20. **Minors at enrolment.** _Proposed, for review._ Enrolment refuses a minor
+    with `403 minor-enrolment-blocked` (decision 14). The same check applies
+    to a `learner` grant through `POST /role-grants`.
+21. **Learner grants and Enrolments.** _Proposed, for review._ A `learner`
+    grant through `POST /role-grants` creates the Enrolment with `source`
+    `admin`, bypasses the window and `capacity`, and is audited. A
+    `withdrawn` or `removed` User may enrol again: the same row is
+    reactivated, and the call returns `200`. A first enrolment returns `201`.
+22. **Permission gaps.** _Proposed, for review._ `platform_admin` gets
+    `run.restore` (it had `run.takedown` only). `GET /jobs/{id}` for a
+    `qb.build` Job passes for its creator or `qb.write` on its Course. New
+    calls `POST /roles` (needs `role.update`) and `GET /role-grants/{id}`.

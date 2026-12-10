@@ -64,7 +64,7 @@ keeps it auditable. The Course is only an identity.
 - Course (read), Run (create, three times), `run.revisions` (append)
 - Role grant (create, per Run)
 - Enrolment, Certificate (per Run)
-- AuditEvent (append: "run.created", "role.grant", "revision.append")
+- AuditEvent (append: `run.create`, `role.grant`, `revision.append`)
 
 ## Compliance notes
 

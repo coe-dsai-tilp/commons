@@ -47,6 +47,10 @@ proposed defaults, not decisions.
 `draft → submitted → approved → published → archived`. A rejection returns the
 Run to `draft` with a reason. Only `draft` is editable.
 
+Superseded by the Run states in [api.md](../api.md), section 5.4: `draft`,
+`submitted`, `scheduled`, `enrolling`, `running`, `closed`, `archived`, and
+`suspended`. Revisions need no re-approval after go-live.
+
 ## Alternative and failure flows
 
 - **ZIP fails validation.** The Run stays `draft`. The author gets an error
@@ -79,8 +83,9 @@ Run to `draft` with a reason. Only `draft` is editable.
 - Run and its `revisions` (create, append): bundle SHA-256, S3 prefix, state,
   schedule, who submitted, who reviewed, reason
 - Org (read)
-- AuditEvent (append: "run.uploaded", "run.submitted", "run.approved",
-  "run.rejected", "run.published")
+- AuditEvent (append: `run.create`, `upload.create`, `upload.complete`,
+  `revision.append`, `run.submit`, `run.approve`, `run.reject`, and the
+  system's `run.move` when the Run goes live by its dates)
 
 ## Compliance notes
 
