@@ -86,4 +86,32 @@ BEGIN
   END IF;
 END $$;
 
+-- Audit partitions, and the cleanup job as the application role.
+INSERT INTO audit_event (action) VALUES ('audit.search');
+DO $$ BEGIN
+  ASSERT (SELECT count(*) FROM audit_event_default) = 0, 'row landed in the default partition';
+  ASSERT (SELECT count(*) FROM pg_inherits WHERE inhparent = 'audit_event'::regclass) >= 14, 'partitions missing';
+END $$;
+DO $$
+DECLARE part text := 'audit_event_' || to_char(now(), 'YYYY_MM');
+BEGIN
+  BEGIN
+    EXECUTE format('DELETE FROM %I', part);
+    RAISE EXCEPTION 'deleted from an audit partition';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+END $$;
+INSERT INTO app_user (id, oidc_subject, email, onboarding_ends_at)
+  VALUES ('00000000-0000-0000-0000-0000000000e9', 'cleanup', 'e@example.org', now());
+INSERT INTO idempotency_key (user_id, key, request_sha256, expires_at) VALUES
+  ('00000000-0000-0000-0000-0000000000e9', gen_random_uuid(), 'x', now() - interval '1 minute'),
+  ('00000000-0000-0000-0000-0000000000e9', gen_random_uuid(), 'x', now() + interval '1 hour');
+SET LOCAL ROLE commons_app;
+SELECT cleanup_expired();
+SELECT audit_event_ensure_partitions(13);
+RESET ROLE;
+DO $$ BEGIN
+  ASSERT (SELECT count(*) FROM idempotency_key WHERE user_id = '00000000-0000-0000-0000-0000000000e9') = 1, 'cleanup';
+END $$;
+
 ROLLBACK;

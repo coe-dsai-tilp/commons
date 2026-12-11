@@ -133,7 +133,7 @@ def build_schemas():
     s["UuidOrNull"] = {"type": ["string", "null"], "format": "uuid", "pattern": UUID_RE,
                        "description": "A UUID in lowercase 8-4-4-4-12 form, or null."}
     s["Slug"] = {"type": "string", "minLength": 3, "maxLength": 64, "pattern": SLUG_RE,
-                 "description": "Lowercase letters and digits in words joined by single hyphens, 3 to 64 characters (length assumed). The short form of a Course, and the form of a question bank name.",
+                 "description": "Lowercase letters and digits in words joined by single hyphens, 3 to 64 characters (length assumed). The short form of a Course.",
                  "examples": ["intro-signals"]}
     s["HexCode"] = {"type": "string", "pattern": "^[0-9a-f]{3}$",
                     "description": "Three lowercase hex digits: a Course `code` or a Run `code`.",
@@ -219,7 +219,7 @@ def build_schemas():
                         "| `revision.build` | `POST /runs/{run}/revisions` (`bundle`, `forge`) | `{\"rev_no\": 4}` |\n"
                         "| `repo.create` | `POST /courses/{course}/runs` (the `201` carries `job`) | None (assumed) |\n"
                         "| `repo.sync_access` | Grant, Run status or User status changes (the forge revocation cascade). Name assumed | None (assumed) |\n"
-                        "| `qb.build` | `POST /courses/{course}/question-banks/{name}/versions` | `{\"question_bank_id\": \"...\", \"version_no\": 2}` |\n"
+                        "| `qb.build` | `POST /courses/{course}/question-bank/versions` | `{\"question_bank_id\": \"...\", \"version_no\": 2}` |\n"
                         "| `run.purge` | `POST /runs/{run}/suspend` | `{\"purged\": true}` |\n"
                         "| `run.rebuild_public` | `POST /runs/{run}/restore`, any change of access, a new revision of a public Run | `{\"rev_no\": 4}` |\n"
                         "| `run.status_move` | System, at the Run's dates | `{\"from\": \"scheduled\", \"to\": \"enrolling\"}` |\n"
@@ -337,7 +337,7 @@ def build_schemas():
         "created_at": S("Timestamp"),
         "read_at": S("TimestampOrNull"),
     }, "One message from the platform to one User. Made by the system; there is no API to create one.")
-    s["User"] = obj(["id", "legal_name", "date_of_birth", "is_minor", "email", "apaar_abc_id", "status",
+    s["User"] = obj(["id", "legal_name", "date_of_birth", "is_minor", "email", "apaar_abc_id", "apaar_locks_at", "status",
                      "onboarding", "grants", "meta", "created_at", "updated_at"], {
         "id": S("Uuid"),
         "legal_name": {"type": ["string", "null"], "description": "The name from the OIDC token, taken at on-boarding. Null until then. Locked after the window."},
@@ -345,6 +345,7 @@ def build_schemas():
         "is_minor": {"type": ["boolean", "null"], "description": "Derived from `date_of_birth`. Null until on-boarding finishes."},
         "email": {"type": "string", "format": "email", "description": "From OIDC."},
         "apaar_abc_id": {"type": ["string", "null"], "description": "Optional APAAR/ABC id. Format to confirm."},
+        "apaar_locks_at": {"type": ["string", "null"], "format": "date-time", "description": "When `apaar_abc_id` locks: the time it was first set plus `onboarding_window`. Null while never set."},
         "status": {"allOf": [S("UserStatus")], "description": "A `suspended` or `erasure_pending` User gets `403 user-suspended` (assumed); an `erased` User gets `410 user-erased`."},
         "onboarding": S("Onboarding"),
         "grants": {"type": "array", "items": S("RoleGrant"), "description": "The User's active grants. A User can always read their own grants here."},
@@ -502,8 +503,8 @@ def build_schemas():
     }, "When one item opens and ends. `ends_at` does not stop reading.")
     s["Schedule"] = {"type": "object", "propertyNames": S("ItemId"), "additionalProperties": S("ScheduleEntry"),
                      "description": "Map of `item_id` to `{starts_at, ends_at}`. An item with no entry is available from the Run's `starts_at` (assumed)."}
-    s["QuestionBankVersionRef"] = obj(["id", "name", "version_no"], {
-        "id": S("Uuid"), "name": S("Slug"), "version_no": {"type": "integer", "format": "int32", "minimum": 1},
+    s["QuestionBankVersionRef"] = obj(["id", "version_no"], {
+        "id": S("Uuid"), "version_no": {"type": "integer", "format": "int32", "minimum": 1},
     }, "The question bank version a revision names.")
     s["Revision"] = obj(["rev_no", "at", "by", "note", "bundle_sha256", "s3_prefix", "item_ids", "schedule",
                          "question_bank", "source_repo", "source_commit"], {
@@ -531,13 +532,13 @@ def build_schemas():
         "kind": {"const": "bundle"},
         "upload_id": {"allOf": [S("Uuid")], "description": "A `complete`, unused upload made for this Run."},
         "note": {"type": "string", "minLength": 1},
-        "question_bank_id": {"allOf": [S("UuidOrNull")], "description": "A version of a bank of the Run's Course, or `422 validation`."},
+        "question_bank_id": {"allOf": [S("UuidOrNull")], "description": "A version of the bank of the Run's Course, or `422 validation`."},
     }, "A revision from an uploaded ZIP. Built by a worker: `202` with a Job. The worker commits the upload to the Run's repository on top of the latest head and builds from that commit. It checks the whole-file `sha256`, and fails the Job with `validation` on a mismatch.")
     s["RevisionCreateForge"] = obj(["kind", "source_commit", "note"], {
         "kind": {"const": "forge"},
         "source_commit": {"type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$", "description": "A full commit SHA (length assumed) on a protected branch of the Run's own repository. Otherwise the Job fails with `validation`."},
         "note": {"type": "string", "minLength": 1},
-        "question_bank_id": {"allOf": [S("UuidOrNull")], "description": "A version of a bank of the Run's Course, or `422 validation`."},
+        "question_bank_id": {"allOf": [S("UuidOrNull")], "description": "A version of the bank of the Run's Course, or `422 validation`."},
     }, "A revision built from a forge commit. Built by a worker: `202` with a Job.")
     s["RevisionCreateSchedule"] = obj(["kind", "schedule", "note"], {
         "kind": {"const": "schedule"},
@@ -573,29 +574,28 @@ def build_schemas():
         "created_at": S("Timestamp"),
         "updated_at": S("Timestamp"),
     }, "A multipart upload through the API.")
-    s["QuestionBankVersionSummary"] = obj(["id", "course", "name", "version_no", "note", "sha256", "created_by", "created_at"], {
+    s["QuestionBankVersionSummary"] = obj(["id", "course", "version_no", "note", "sha256", "created_by", "created_at"], {
         "id": {"allOf": [S("Uuid")], "description": "The `question_bank_id` a revision names. Got from the `qb.build` Job result or the version list."},
         "course": S("CourseRef"),
-        "name": S("Slug"),
         "version_no": {"type": "integer", "format": "int32", "minimum": 1},
         "note": {"type": ["string", "null"], "description": "The note given when the version was created, or null."},
         "sha256": S("Sha256Hex"),
         "created_by": S("UserRef"),
         "created_at": S("Timestamp"),
     }, "A question bank version without `question_ids`.")
-    s["QuestionInfo"] = obj(["id", "tags", "difficulty"], {
+    s["QuestionInfo"] = obj(["id", "tags"], {
         "id": {"type": "string"},
-        "tags": {"type": "array", "items": {"type": "string"}},
-        "difficulty": {"type": "integer", "format": "int32"},
-    }, "A question id with its tags and difficulty. Never the question.")
+        "tags": {"type": "array", "items": {"type": "string", "pattern": "^[a-z0-9_-]+:[a-z0-9_.-]+$"},
+                 "description": "`key:value` strings, for example `type:hard` (pattern assumed)."},
+    }, "A question id with its tags. Never the question.")
     s["QuestionBankVersion"] = {
         "description": "An immutable question bank version. The questions, answer keys and `s3_key` are never returned.",
         "allOf": [S("QuestionBankVersionSummary"), {"type": "object", "required": ["question_ids"], "properties": {
             "question_ids": {"type": "array", "items": S("QuestionInfo")}}}],
     }
-    s["QuestionBank"] = obj(["name", "course", "latest"], {
-        "name": S("Slug"), "course": S("CourseRef"), "latest": S("QuestionBankVersionSummary"),
-    }, "A bank name of a Course, with its latest version.")
+    s["QuestionBank"] = obj(["course", "latest"], {
+        "course": S("CourseRef"), "latest": S("QuestionBankVersionSummary"),
+    }, "The one question bank of a Course, with its latest version.")
     s["RevNoResult"] = obj(["rev_no"], {"rev_no": {"type": "integer", "format": "int32", "minimum": 1}},
                            "Result of `revision.build` and `run.rebuild_public`.")
     s["QbBuildResult"] = obj(["question_bank_id", "version_no"], {
@@ -735,14 +735,14 @@ def build_schemas():
     }, "Body of `POST /users/me/onboarding`. `legal_name` is taken from the token.")
     s["UserPatch"] = obj([], {
         "date_of_birth": {"allOf": [S("Date")], "description": "Only inside the on-boarding window, else `409 identity-locked`."},
-        "apaar_abc_id": {"type": ["string", "null"], "description": "Only inside the on-boarding window, else `409 identity-locked`."},
+        "apaar_abc_id": {"type": ["string", "null"], "description": "Only until `apaar_locks_at`, else `409 identity-locked`."},
         "meta": S("Meta"),
     }, "JSON Merge Patch of the caller's User.")
     s["Reason"] = obj(["reason"], {"reason": {"type": "string", "minLength": 1}}, "A reason, recorded in the AuditEvent.")
     s["IdentityCorrection"] = obj(["reason"], {
         "legal_name": {"type": "string", "minLength": 1},
         "date_of_birth": S("Date"),
-        "apaar_abc_id": {"type": ["string", "null"], "description": "Assumed to be a locked field too (flow 1, step 5)."},
+        "apaar_abc_id": {"type": ["string", "null"], "description": "A locked field once `apaar_locks_at` has passed."},
         "reason": {"type": "string", "minLength": 1},
     }, "Body of an identity correction. At least one field besides `reason`.",
         anyOf=[{"required": ["legal_name"]}, {"required": ["date_of_birth"]}, {"required": ["apaar_abc_id"]}])
@@ -803,7 +803,7 @@ def build_schemas():
     s["QuestionBankVersionCreate"] = obj(["upload_id"], {
         "upload_id": {"allOf": [S("Uuid")], "description": "A `complete`, unused bank upload of this Course."},
         "note": {"type": ["string", "null"], "description": "Kept on the version. Null or absent gives a null `note` (assumed)."},
-    }, "Body of `POST /courses/{course}/question-banks/{name}/versions`.")
+    }, "Body of `POST /courses/{course}/question-bank/versions`.")
     s["ProgressUpdate"] = obj(["state"], {
         "state": S("ProgressState"),
         "last_position": {"type": ["integer", "null"], "format": "int32", "minimum": 0},
@@ -878,7 +878,6 @@ def build_schemas():
     s["CourseList"] = paged("Course", "A page of Courses, each with its current Runs.")
     s["RunList"] = paged("Run", "A page of Runs.")
     s["RevisionList"] = paged("Revision", "A page of revisions, newest first, without `manifest`.")
-    s["QuestionBankList"] = paged("QuestionBank", "A page of bank names, each with its latest version.")
     s["QuestionBankVersionList"] = paged("QuestionBankVersion", "A page of bank versions, newest first.")
     s["OutlineItemList"] = unpaged("OutlineItem", "The outline for the caller. Not paged.")
     s["EnrolmentList"] = paged("Enrolment", "A page of Enrolments.")

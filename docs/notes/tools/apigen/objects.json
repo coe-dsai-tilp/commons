@@ -25,6 +25,7 @@
     "is_minor": false,
     "email": "asha@example.ac.in",
     "apaar_abc_id": null,
+    "apaar_locks_at": null,
     "status": "active",
     "onboarding": {
       "finished": true,
@@ -185,7 +186,6 @@
       "short": "intro-signals",
       "code": "a3f"
     },
-    "name": "week-quizzes",
     "version_no": 2,
     "note": "Add week 3 questions",
     "sha256": "77ab4e6e0bf69c7c98cb58da4455b8b0363522b894387aaef6574dd7d55f17c1",
@@ -193,9 +193,10 @@
       {
         "id": "q-001",
         "tags": [
-          "sampling"
-        ],
-        "difficulty": 2
+          "label:algebra",
+          "type:hard",
+          "level:school-10"
+        ]
       }
     ],
     "created_by": {
@@ -204,7 +205,6 @@
     "created_at": "2026-12-09T15:15:00+05:30"
   },
   "QuestionBank": {
-    "name": "week-quizzes",
     "course": {
       "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
       "short": "intro-signals",
@@ -217,7 +217,6 @@
         "short": "intro-signals",
         "code": "a3f"
       },
-      "name": "week-quizzes",
       "version_no": 2,
       "note": "Add week 3 questions",
       "sha256": "77ab4e6e0bf69c7c98cb58da4455b8b0363522b894387aaef6574dd7d55f17c1",
@@ -310,7 +309,6 @@
     },
     "question_bank": {
       "id": "316d7a82-0605-4ccb-abfe-a7f672bd6e18",
-      "name": "week-quizzes",
       "version_no": 2
     },
     "source_repo": "https://github.com/org/intro-signals",

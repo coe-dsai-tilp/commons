@@ -39,6 +39,24 @@ UPDATE app_user SET identity_locked_at = now() WHERE oidc_subject = 'open';
 SELECT pg_temp.refused($q$UPDATE app_user SET legal_name = 'X' WHERE oidc_subject = 'open'$q$);
 SELECT pg_temp.refused($q$UPDATE app_user SET identity_locked_at = NULL WHERE oidc_subject = 'open'$q$);
 
+-- The APAAR id can be set after the identity lock, then has its own window.
+UPDATE app_user SET apaar_abc_id = '111' WHERE oidc_subject = 'locked';
+UPDATE app_user SET apaar_abc_id = '222' WHERE oidc_subject = 'locked';
+DO $$ BEGIN
+  ASSERT (SELECT apaar_locks_at > now() FROM app_user WHERE oidc_subject = 'locked'), 'no apaar window';
+END $$;
+INSERT INTO app_user (oidc_subject, email, onboarding_ends_at, apaar_abc_id, apaar_locks_at)
+  VALUES ('apaar', 'd@example.org', now() + interval '7 days', '333', now() - interval '1 day');
+DO $$ BEGIN
+  ASSERT (SELECT apaar_locks_at > now() FROM app_user WHERE oidc_subject = 'apaar'), 'apaar_locks_at hand-set';
+END $$;
+-- Close the window the only way a test can: with the trigger off.
+ALTER TABLE app_user DISABLE TRIGGER app_user_25_apaar_lock;
+UPDATE app_user SET apaar_locks_at = now() - interval '1 second' WHERE oidc_subject = 'apaar';
+ALTER TABLE app_user ENABLE TRIGGER app_user_25_apaar_lock;
+SELECT pg_temp.refused($q$UPDATE app_user SET apaar_abc_id = '444' WHERE oidc_subject = 'apaar'$q$);
+SELECT pg_temp.refused($q$UPDATE app_user SET apaar_abc_id = NULL WHERE oidc_subject = 'apaar'$q$);
+
 -- The admin correction path.
 SET LOCAL commons.identity_override = 'on';
 UPDATE app_user SET legal_name = 'Corrected' WHERE oidc_subject = 'late';

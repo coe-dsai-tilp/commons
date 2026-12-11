@@ -30,7 +30,7 @@ keeps it auditable. The Course is only an identity.
    T2, and is not an author of T1.
 3. **T3.** Author A creates Run T3 from G1 at commit V2. A has the same Course
    grant, and again gets grants on T3.
-4. Each Run has its own revisions, schedule, question bank (QB) reference,
+4. Each Run has its own revisions, schedule, question bank (QB) version,
    enrolments, progress and certificates. `source_repo` and `source_commit` are
    recorded per revision.
 5. **Course page.** The page lists the current Runs of C: those with status

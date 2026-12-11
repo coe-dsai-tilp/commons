@@ -46,7 +46,7 @@ def path_params(path):
             if name == "id":
                 comp = next(c for prefix, c in ID_PARAMS if path.startswith(prefix))
             elif name == "name":
-                comp = "RoleNamePath" if path.startswith("/roles/") else "BankName"
+                comp = "RoleNamePath"
             else:
                 comp = PATH_PARAMS[name]
             out.append(P(comp))
@@ -237,18 +237,18 @@ def build_paths():
        "(`403 email-not-allowed`, nothing saved). Sets `legal_name` from the token, saves `date_of_birth` and the consent rows, and sets "
        "`onboarding_finished_at`, in one transaction. A grant of every `required` purpose is needed, and the notice sent must be "
        "the one offered, or `422 validation`. Inside the window it may be sent again: `legal_name` is re-read from the token, and "
-       "`date_of_birth` and `apaar_abc_id` can change (assumed). After the window, `409 identity-locked`. A minor finishes on-boarding "
+       "`date_of_birth` can change (assumed). After the window, `409 identity-locked`. `apaar_abc_id` changes until `apaar_locks_at`. A minor finishes on-boarding "
        "but cannot enrol.",
        onb=False, forb=False, idem="optional-key",
        body=json_body(S("OnboardingInput"), {"onboarding": ("On-boarding with the platform_use consent", {
-           "date_of_birth": "2004-05-17", "apaar_abc_id": None,
+           "date_of_birth": "2004-05-17", "apaar_abc_id": None, "apaar_locks_at": None,
            "consents": [{"purpose": "platform_use", "action": "grant", "notice_version": NOTICE_URL % "platform",
                          "notice_sha256": h("5d1f")}]})}),
        responses={"200": ok(200, "The User, with `onboarding.finished` true.", S("User"), headers=["ETag"], example_ref="User")},
        extra=[(403, "email-not-allowed"), (409, "identity-locked")])
     op("PATCH", "/users/me", "updateMe", "Users", "Edit the caller's User",
        "Signed in",
-       "JSON Merge Patch of `meta`. `date_of_birth` and `apaar_abc_id` only inside the on-boarding window, else `409 identity-locked`.",
+       "JSON Merge Patch of `meta`. `date_of_birth` only inside the on-boarding window, and `apaar_abc_id` until `apaar_locks_at`, else `409 identity-locked`.",
        onb=False, forb=False, ifmatch=True,
        body=json_body(S("UserPatch"), {"meta": ("Change a display preference (assumed meta key)", {"meta": {"locale": "en-IN"}})},
                       media="application/merge-patch+json"),
@@ -602,7 +602,7 @@ def build_paths():
        "Run's repository and builds from that commit, and fails the Job with `validation` if the whole-file `sha256` does not match. A "
        "`forge` commit must be a full SHA on a protected branch of the Run's own repository, else the Job fails with `validation`. If the "
        "revision would drop item ids used by attempts or progress, the Job fails with `item-ids-in-use` and nothing is appended. "
-       "`question_bank_id` must name a version of a bank of the Run's Course, "
+       "`question_bank_id` must name a version of the bank of the Run's Course, "
        "or `422 validation`. `schedule` is synchronous: it copies the current revision, replaces the entries given, and returns `201` "
        "with the new Revision; `Location` is `/api/v1/runs/{run}/revisions/{rev_no}`.",
        idem="optional-key",
@@ -640,18 +640,18 @@ def build_paths():
     qb_upload = dict(upload, id=uid("qb-upload"), run=None,
                      course={"id": COURSE, "short": "intro-signals", "code": "a3f"},
                      size_bytes=1048576, parts_total=1, parts_received=[])
-    op("POST", "/courses/{course}/question-banks/{name}/uploads", "createQuestionBankUpload", "Question banks",
+    op("POST", "/courses/{course}/question-bank/uploads", "createQuestionBankUpload", "Question banks",
        "Open a question bank upload", "`qb.write`",
-       "Open a multipart upload for a bank. Parts go to `PUT /uploads/{id}/parts/{n}` and completion to `POST /uploads/{id}/complete`. "
+       "Open a multipart upload for the bank. Parts go to `PUT /uploads/{id}/parts/{n}` and completion to `POST /uploads/{id}/complete`. "
        "`qb.write` passes for an `author` of any Run in the Course, or `author` at Course or Org scope. `Location` is `/api/v1/uploads/{id}`.",
        idem="optional-key",
        body=json_body(S("UploadCreate"), {"upload": ("A 1 MiB bank file", {"size_bytes": 1048576, "sha256": h("77ab")})}),
        responses={"201": ok(201, "The open Upload.", S("Upload"), qb_upload, headers=["Location"])},
        extra=[(413, "upload-too-large")])
     qbv = obj("QuestionBankVersion")
-    op("POST", "/courses/{course}/question-banks/{name}/versions", "appendQuestionBankVersion", "Question banks",
+    op("POST", "/courses/{course}/question-bank/versions", "appendQuestionBankVersion", "Question banks",
        "Build a question bank version", "`qb.write`",
-       "Start a Job `qb.build` that builds version n+1; a new `name` starts at version 1. The upload must be a `complete`, unused bank "
+       "Start a Job `qb.build` that builds version n+1; the first is version 1. The upload must be a `complete`, unused bank "
        "upload of this Course. Parts missing give `409 upload-incomplete`; an expired or aborted upload gives `409 upload-closed`; "
        "`409 upload-unusable` only for an upload that is already used, belongs to another Run or Course, or is the wrong kind. The Job's "
        "result carries `question_bank_id` and `version_no`.",
@@ -661,16 +661,15 @@ def build_paths():
                             job("qb.build", run=None, course={"id": COURSE, "short": "intro-signals", "code": "a3f"}),
                             headers=["Location", "RetryAfter"])},
        extra=[(409, "upload-unusable"), (409, "upload-incomplete"), (409, "upload-closed")])
-    op("GET", "/courses/{course}/question-banks", "listQuestionBanks", "Question banks", "List question banks",
-       "`qb.write` or `run.write` in the Course", "Bank names of the Course, each with its latest version, sorted by name (assumed).",
-       params=["Cursor", "Limit"],
-       responses={"200": ok(200, "A page of banks.", S("QuestionBankList"), page(obj("QuestionBank")))})
-    op("GET", "/courses/{course}/question-banks/{name}/versions", "listQuestionBankVersions", "Question banks",
+    op("GET", "/courses/{course}/question-bank", "getQuestionBank", "Question banks", "Read the question bank",
+       "`qb.write` or `run.write` in the Course", "The Course's one bank, with its latest version. `404` while there is none.",
+       responses={"200": ok(200, "The bank.", S("QuestionBank"), obj("QuestionBank"))})
+    op("GET", "/courses/{course}/question-bank/versions", "listQuestionBankVersions", "Question banks",
        "List question bank versions", "`qb.write` or `run.write` in the Course",
-       "Versions, newest first, with hashes and question ids. Never the questions.",
+       "Versions, newest first, with hashes, question ids and tags. Never the questions.",
        params=["Cursor", "Limit"],
        responses={"200": ok(200, "A page of versions.", S("QuestionBankVersionList"), page(qbv))})
-    op("GET", "/courses/{course}/question-banks/{name}/versions/{version_no}", "getQuestionBankVersion", "Question banks",
+    op("GET", "/courses/{course}/question-bank/versions/{version_no}", "getQuestionBankVersion", "Question banks",
        "Read a question bank version", "`qb.write` or `run.write` in the Course", "One version, with its question ids.",
        responses={"200": ok(200, "The version.", S("QuestionBankVersion"), example_ref="QuestionBankVersion")})
 

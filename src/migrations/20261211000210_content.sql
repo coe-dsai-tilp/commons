@@ -3,26 +3,42 @@
 -- migrate:up
 SET LOCAL lock_timeout = '5s';
 
--- One row per version. A version is immutable.
+-- A Course has one question bank. One row per version, and a version is immutable.
 CREATE TABLE question_bank (
   id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   course_id    uuid NOT NULL REFERENCES course (id),
-  name         text NOT NULL
-               CHECK (name ~ '^[a-z0-9]+(-[a-z0-9]+)*$' AND length(name) BETWEEN 3 AND 64),
   version_no   integer NOT NULL CHECK (version_no >= 1),
   note         text,
   sha256       text NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
   s3_key       text NOT NULL,
-  question_ids jsonb NOT NULL CHECK (jsonb_typeof(question_ids) = 'array'),
   created_by   uuid NOT NULL REFERENCES app_user (id),
   created_at   timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (course_id, name, version_no)
+  UNIQUE (course_id, version_no)
 );
 CREATE TRIGGER question_bank_append_only BEFORE UPDATE OR DELETE ON question_bank
   FOR EACH ROW EXECUTE FUNCTION forbid_change();
 CREATE TRIGGER question_bank_no_truncate BEFORE TRUNCATE ON question_bank
   FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();
 REVOKE UPDATE, DELETE ON question_bank FROM commons_app;
+
+-- The questions of a version, by id and tags. Never the question text or answers.
+-- A tag is a key:value string, for example type:hard.
+CREATE TABLE question_bank_item (
+  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  question_bank_id uuid NOT NULL REFERENCES question_bank (id),
+  question_id      text NOT NULL,
+  tags             jsonb NOT NULL DEFAULT '[]'
+                   CHECK (jsonb_typeof(tags) = 'array'
+                          AND NOT jsonb_path_exists(tags, '$[*] ? (@.type() != "string")')),
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (question_bank_id, question_id)
+);
+CREATE INDEX question_bank_item_tags_idx ON question_bank_item USING gin (tags);
+CREATE TRIGGER question_bank_item_append_only BEFORE UPDATE OR DELETE ON question_bank_item
+  FOR EACH ROW EXECUTE FUNCTION forbid_change();
+CREATE TRIGGER question_bank_item_no_truncate BEFORE TRUNCATE ON question_bank_item
+  FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();
+REVOKE UPDATE, DELETE ON question_bank_item FROM commons_app;
 
 CREATE TABLE upload (
   id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -89,4 +105,5 @@ SET LOCAL lock_timeout = '5s';
 
 DROP TABLE job;
 DROP TABLE upload;
+DROP TABLE question_bank_item;
 DROP TABLE question_bank;

@@ -19,7 +19,7 @@ current work. See [data-model.md](data-model.md).
   sub-domain, that manages a git forge for people who do not use git. The Org
   side must use the same OIDC as the platform. The basic Forgejo integration is
   already designed (api.md, Forge).
-- **Grievance workflow.** Outsourced to forge issues for now.
+- **Grievance workflow.** Private threads in the separate forum service.
 - **Item id rule.** `ccc-rrr-ii` is a platform admin setting and expected to
   change.
 - **Certificate rules.** Their schema and what triggers issue. Until quizzes

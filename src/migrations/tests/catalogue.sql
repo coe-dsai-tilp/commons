@@ -44,13 +44,22 @@ SELECT pg_temp.refused($q$UPDATE run SET status = 'suspended'$q$);
 SELECT pg_temp.refused($q$UPDATE run SET starts_at = now(), ends_at = now() - interval '1 day'$q$);
 SELECT pg_temp.refused($q$UPDATE run SET approved_at = now()$q$);
 
-INSERT INTO question_bank (course_id, name, version_no, sha256, s3_key, question_ids, created_by)
-VALUES ('00000000-0000-0000-0000-0000000000c4', 'week-quizzes', 1, repeat('a', 64), 'k', '[]',
-        '00000000-0000-0000-0000-0000000000c1');
-SELECT pg_temp.refused($q$INSERT INTO question_bank (course_id, name, version_no, sha256, s3_key, question_ids, created_by)
-  SELECT course_id, name, version_no, sha256, s3_key, question_ids, created_by FROM question_bank$q$);
+INSERT INTO question_bank (id, course_id, version_no, sha256, s3_key, created_by)
+VALUES ('00000000-0000-0000-0000-0000000000cb', '00000000-0000-0000-0000-0000000000c4', 1,
+        repeat('a', 64), 'k', '00000000-0000-0000-0000-0000000000c1');
+SELECT pg_temp.refused($q$INSERT INTO question_bank (course_id, version_no, sha256, s3_key, created_by)
+  SELECT course_id, version_no, sha256, s3_key, created_by FROM question_bank$q$);
 SELECT pg_temp.refused($q$UPDATE question_bank SET note = 'x'$q$);
 SELECT pg_temp.refused($q$DELETE FROM question_bank$q$);
+
+INSERT INTO question_bank_item (question_bank_id, question_id, tags)
+VALUES ('00000000-0000-0000-0000-0000000000cb', 'q-001', '["label:algebra", "type:hard"]');
+DO $$ BEGIN
+  ASSERT (SELECT count(*) FROM question_bank_item WHERE tags ?& array['label:algebra', 'type:hard']) = 1, 'tag query';
+END $$;
+SELECT pg_temp.refused($q$INSERT INTO question_bank_item (question_bank_id, question_id, tags)
+  VALUES ('00000000-0000-0000-0000-0000000000cb', 'q-002', '[1]')$q$);
+SELECT pg_temp.refused($q$UPDATE question_bank_item SET tags = '[]'$q$);
 
 INSERT INTO upload (id, created_by, run_id, s3_key, s3_upload_id, size_bytes, sha256, part_size, parts_total, expires_at)
 VALUES ('00000000-0000-0000-0000-0000000000c6', '00000000-0000-0000-0000-0000000000c1',

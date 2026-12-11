@@ -141,7 +141,7 @@ Two paths, as in the architecture:
 ## 4. Out of scope now
 
 Quiz attempts and grading, public certificate verification, guardian and HEI
-verification flows, and grievances (forge issues). Webhooks and events are
+verification flows, and grievances (forum service). Webhooks and events are
 future. See [future.md](future.md).
 
 ## 5. Decided in review (2026-12-09)

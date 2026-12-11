@@ -33,7 +33,8 @@
 
 - **An item lacks alt text or captions.** The learner reports it with one
   click. The authors (users with an `author` grant) are notified and
-  append a revision.
+  append a revision. The report is a thread in the forum service, seen by the
+  reporter and the authors.
 - **A third-party embed is not accessible.** The platform offers an
   accessible alternative or removes the embed.
 - **Low-bandwidth phone.** Text-only mode and audio-only downloads help.

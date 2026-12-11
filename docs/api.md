@@ -56,7 +56,7 @@ Contents:
 | Run | `{run}` | UUID, or `ccc-rrr` (Course code and Run code, for example `a3f-0b2`). Also reachable as `/courses/{course}/runs/{rrr}` |
 | Item | `{item_id}` | `ccc-rrr-ii`, for example `a3f-0b2-7c`. Must belong to the Run in the path, or `404` |
 | Revision | `{rev_no}` | Integer, 1, 2, 3 ... |
-| Question bank | `{name}`, `{version_no}` | Bank name (slug pattern), and an integer version |
+| Question bank version | `{version_no}` | Integer. One bank per Course, under `/courses/{course}/question-bank` |
 | Role | `{name}` | Role name, for example `author` |
 | Setting | `{key}` | Setting key, for example `email_pattern` |
 
@@ -79,8 +79,8 @@ Run is `ccc-rrr`.
   `reserved_slugs` platform setting, which can only add to a fixed minimum
   list (`search`, `new`, `me`, `admin`, `api`, `runs`, `items`, `settings`,
   `courses`, `orgs`). Changing the setting does not rename existing Courses.
-- Question bank names (slug pattern): `^[a-z0-9]+(-[a-z0-9]+)*$`, 3 to 64
-  characters _(assumed)_.
+- Question tags are `key:value` strings,
+  `^[a-z0-9_-]+:[a-z0-9_.-]+$` _(assumed)_.
 - Course `code` and Run `code`: 3 lowercase hex digits.
 - Item ids follow the `item_id_format` platform setting. The default is
   `^[0-9a-f]{3}-[0-9a-f]{3}-[0-9a-f]{2}$`. The OpenAPI file states the
@@ -95,8 +95,8 @@ as an embedded reference object, named without `_id`:
 | `user` (and `actor`, `by`, `created_by`, `approved_by`) | `{"id": "…"}` |
 | `granted_by` | `{"id": "…"}`, or `null` for a system grant |
 | `org` | `{"id": "…", "name": "…"}` |
-| `course` | `{"id": "…", "short": "intro-signals", "code": "a3f"}` |
-| `run` | `{"id": "…", "short": "a3f-0b2"}` |
+| `course` | `{"id": "…", "short": "intro-signals", "code": "a3f", "title": "…"}` |
+| `run` | `{"id": "…", "short": "a3f-0b2", "name": "…"}` |
 | `scope` | `{"type": "run", "id": "…", "short": "a3f-0b2"}`. For platform scope `id` and `short` are `null`. For an Org, `short` is `null` |
 | `job` | `{"id": "…", "href": "/api/v1/jobs/…"}` |
 
@@ -107,7 +107,9 @@ the earlier decisions: `user` in role-grant bodies, `upload_id` and
 `question_bank_id` in revision and bank bodies.
 
 A user reference carries only `{id}`, never a display name, because
-`legal_name` is personal data _(decided in review)_.
+`legal_name` is personal data _(decided in review)_. Names of Users come from
+`POST /users/lookup` (section 5.1). `course.title` and `run.name` are not
+personal data _(decided 2026-12-11; `api.json` does not carry them yet)_.
 
 ### Errors
 
@@ -460,6 +462,7 @@ settings are addressed by `name` and `key`.
   "is_minor": false,
   "email": "asha@example.ac.in",
   "apaar_abc_id": null,
+  "apaar_locks_at": null,
   "status": "active",
   "onboarding": {
     "finished": true,
@@ -693,7 +696,7 @@ status codes).
   "s3_prefix": "runs/…/3/",
   "item_ids": ["a3f-0b2-01", "a3f-0b2-02", "…"],
   "schedule": {"a3f-0b2-01": {"starts_at": "…", "ends_at": "…"}},
-  "question_bank": {"id": "…", "name": "week-quizzes", "version_no": 2},
+  "question_bank": {"id": "…", "version_no": 2},
   "source_repo": "https://github.com/org/intro-signals",
   "source_commit": "4be1…",
   "manifest": {"...": "only with ?include=manifest"}
@@ -819,11 +822,10 @@ Used by `…/files?path=` as JSON, and by the certificate download.
 - `status` is `open`, `complete`, `aborted` or `expired`.
 - `job` is the Job that used the upload, or `null`. An upload is used once.
 
-**Question bank** (one per name, from `GET /courses/{course}/question-banks`)
+**Question bank** (one per Course, from `GET /courses/{course}/question-bank`)
 
 ```json
 {
-  "name": "week-quizzes",
   "course": {"id": "…", "short": "intro-signals", "code": "a3f"},
   "latest": { "...": "Question bank version, without question_ids" }
 }
@@ -835,12 +837,11 @@ Used by `…/files?path=` as JSON, and by the certificate download.
 {
   "id": "…",
   "course": {"id": "…", "short": "intro-signals", "code": "a3f"},
-  "name": "week-quizzes",
   "version_no": 2,
   "note": "Add week 3 questions",
   "sha256": "77ab…",
   "question_ids": [
-    {"id": "q-001", "tags": ["sampling"], "difficulty": 2}
+    {"id": "q-001", "tags": ["label:algebra", "type:hard", "level:school-10"]}
   ],
   "created_by": {"id": "…"},
   "created_at": "…"
@@ -885,7 +886,7 @@ Jobs are polled at their `Location` (webhooks are future, section 6).
 | `revision.build` | `POST /runs/{run}/revisions` (`bundle`, `forge`) | `{"rev_no": 4}` |
 | `repo.create` | `POST /courses/{course}/runs` (the `201` carries `job`) | none _(assumed)_ |
 | `repo.sync_access` | Grant, Run status or User status changes (see Forge) | none _(assumed)_ |
-| `qb.build` | `POST /courses/{course}/question-banks/{name}/versions` | `{"question_bank_id": "…", "version_no": 2}` |
+| `qb.build` | `POST /courses/{course}/question-bank/versions` | `{"question_bank_id": "…", "version_no": 2}` |
 | `run.purge` | `POST /runs/{run}/suspend` | `{"purged": true}` |
 | `run.rebuild_public` | `POST /runs/{run}/restore`, any change of access (narrowing or widening), a new revision of a public Run | `{"rev_no": 4}` |
 | `run.status_move` | System, at the Run's dates | `{"from": "scheduled", "to": "enrolling"}` |
@@ -1008,8 +1009,10 @@ sequenceDiagram
    `onboarding_finished_at`, all in one transaction. A grant of every
    `required` purpose is needed, or `422 validation`.
 5. Inside the window, the User may submit on-boarding again: `legal_name` is
-   re-read from the token, and `date_of_birth` and `apaar_abc_id` can change
-   _(assumed)_. After the window, a system job sets `identity_locked_at`, and
+   re-read from the token, and `date_of_birth` can change _(assumed)_.
+   `apaar_abc_id` has its own window: it may be set at any time while never
+   set, and changed until `apaar_locks_at`, which is the first time it was set
+   plus `onboarding_window`. After the window, a system job sets `identity_locked_at`, and
    any identity change returns `409 identity-locked`. Only the audited admin
    path (`POST /users/{id}/identity-correction`) can change it then.
 6. A minor's on-boarding needs a guardian. The guardian model is future, so
@@ -1109,7 +1112,7 @@ Steps:
      and sends `{job_id}` to the build queue. It does not wait for the build.
      The worker checks the whole-file `sha256` and fails the Job with
      `validation` on a mismatch.
-   - `question_bank_id` must name a version of a bank of the Run's Course, or
+   - `question_bank_id` must name a version of the bank of the Run's Course, or
      `422 validation`.
    - `schedule` is synchronous: it copies the current revision, replaces the
      schedule entries given, validates them, appends, and returns `201` with
@@ -1487,7 +1490,7 @@ Job or acts. "None" means neither.
 |------|---------|------------|---------|
 | `GET /users/me` | Profile, grants, on-boarding state, notices to show | Signed in | None |
 | `POST /users/me/onboarding` | Finish (or redo, inside the window) on-boarding. Flow 1. `200` User | Signed in | `Idempotency-Key` (optional) |
-| `PATCH /users/me` | Edit `meta`. `date_of_birth`, `apaar_abc_id` only inside the window. `200` User | Signed in | `If-Match` |
+| `PATCH /users/me` | Edit `meta`. `date_of_birth` only inside the window; `apaar_abc_id` until `apaar_locks_at`. `200` User | Signed in | `If-Match` |
 | `GET /users/me/consents` | Current state per purpose, and the history | Signed in | None |
 | `POST /users/me/consents` | Append a grant or withdrawal. `201` Consent | Signed in | `Idempotency-Key` (optional) |
 | `GET /users/me/notices` | All Notices, newest first | Signed in | None |
@@ -1496,6 +1499,7 @@ Job or acts. "None" means neither.
 | `POST /users/me/erasure/cancel` | Cancel an erasure in the grace period. `200` User | Signed in | `Idempotency-Key` (optional) |
 | `GET /users/{id}` | Read another User. Audited | `user.read` | None |
 | `POST /users/search` | Find one User by exact email: `{email}`. `200` `{id, name}`, else `404`. Audited, rate-limited | `user.read` or a `role.grant:<role>` | None |
+| `POST /users/lookup` | Names for several Users: `{ids}`. Returns only those the caller may see. One AuditEvent per call. Not yet in `api.json` | `user.read`, or the caller can already see a grant naming the User | None |
 | `POST /users/{id}/suspend`, `/unsuspend` | With a reason. Audited. `suspend` needs `active`, `unsuspend` needs `suspended`; other states get `409 invalid-transition`. `200` User | `user.suspend` | `Idempotency-Key` (optional) |
 | `POST /users/{id}/identity-correction` | Change locked fields, with a reason. Audited. `200` User | `user.correct_identity` | `Idempotency-Key` (optional) |
 
@@ -1823,24 +1827,25 @@ below the edge's body limit), and `upload_expiry` (default `P1D`, after which
 an open upload is aborted). All are _(assumed)_ defaults. The `job` row
 records the upload, and a second use is refused (`409 upload-unusable`). A
 lifecycle rule aborts incomplete multipart uploads and deletes objects after 7
-days _(assumed)_. Question banks use the same bucket and endpoints, through
-`POST /courses/{course}/question-banks/{name}/uploads`.
+days _(assumed)_. The question bank uses the same bucket and endpoints, through
+`POST /courses/{course}/question-bank/uploads`.
 
 **`GET /jobs/{id}`** passes for the Job's creator; for `run.write` on the
 Job's Run (Run jobs); or for `qb.write` on the Job's Course (`qb.build`).
 System jobs with neither a Run nor a creator (`system.identity_lock`) are not
 readable through the API (`404`) _(assumed)_.
 
-**Question banks.** A revision may name a `question_bank_id`. Banks have their
-own upload flow, the same three steps:
+**Question bank.** A Course has one. A revision may name a `question_bank_id`,
+which is one version of it. The bank has its own upload flow, the same three
+steps:
 
 | Call | Purpose | Permission | Headers |
 |------|---------|------------|---------|
-| `POST /courses/{course}/question-banks/{name}/uploads` | Open a multipart upload. Parts go to `/uploads/{id}/parts/{n}`. `201` Upload | `qb.write` | `Idempotency-Key` (optional) |
-| `POST /courses/{course}/question-banks/{name}/versions` | Body `{upload_id, note}`. `202` Job (`qb.build`) builds version n+1. A new `name` starts at version 1 | `qb.write` | `Idempotency-Key` (optional) |
-| `GET /courses/{course}/question-banks` | Bank names, each with its latest version | `qb.write` or `run.write` in the Course | None |
-| `GET /courses/{course}/question-banks/{name}/versions` | Versions, newest first, with hashes and question ids. Never the questions | `qb.write` or `run.write` in the Course | None |
-| `GET /courses/{course}/question-banks/{name}/versions/{version_no}` | One version | `qb.write` or `run.write` in the Course | None |
+| `POST /courses/{course}/question-bank/uploads` | Open a multipart upload. Parts go to `/uploads/{id}/parts/{n}`. `201` Upload | `qb.write` | `Idempotency-Key` (optional) |
+| `POST /courses/{course}/question-bank/versions` | Body `{upload_id, note}`. `202` Job (`qb.build`) builds version n+1. The first is version 1 | `qb.write` | `Idempotency-Key` (optional) |
+| `GET /courses/{course}/question-bank` | The latest version. `404` while there is none | `qb.write` or `run.write` in the Course | None |
+| `GET /courses/{course}/question-bank/versions` | Versions, newest first, with hashes, question ids and tags. Never the questions | `qb.write` or `run.write` in the Course | None |
+| `GET /courses/{course}/question-bank/versions/{version_no}` | One version | `qb.write` or `run.write` in the Course | None |
 
 `POST …/versions` body:
 
@@ -1851,9 +1856,9 @@ own upload flow, the same three steps:
 The upload must be a `complete` bank upload of this Course, and unused. Parts
 missing gives `409 upload-incomplete`. An expired or aborted upload gives
 `409 upload-closed`. `409 upload-unusable` only for an upload that is already
-used, belongs to another Run or Course, or is the wrong kind. A bank `name` follows the slug pattern.
+used, belongs to another Run or Course, or is the wrong kind.
 The Job's result carries the new `question_bank_id` and `version_no`
-(section 3). Banks belong to a Course. `qb.write` on a bank passes for an
+(section 3). The bank belongs to a Course. `qb.write` on it passes for an
 `author` of any Run in that Course, or `author` at Course or Org scope
 (section 7, item 12).
 
@@ -1924,7 +1929,7 @@ visible only to platform-scope `log_auditor`s. See section 7.
 - Quiz attempts and grading. Only question banks are in scope.
 - Public certificate verification.
 - Guardian and HEI verification flows.
-- Grievances (forge issues).
+- Grievances, which go to the forum service as private threads (section 5.8).
 - Privacy officer workflows (erasure processing, incident management) beyond
   `POST /users/me/erasure`.
 - Webhooks and an event stream. Jobs are polled.
@@ -1970,9 +1975,9 @@ proposed, for review.
 11. **Enrolment window** decides, not the status: enrolment works in
     `scheduled`, `enrolling` or `running`, while the window is open. _Decided._
 12. **Question bank write access.** _Decided._ Course-scoped. An `author` of any
-    Run in the Course may write that Course's banks. Banks belong to a Course
-    (`question_bank.course_id`), not an Org, and their endpoints are under
-    `/courses/{course}/question-banks`. The rule is a condition on the check,
+    Run in the Course may write that Course's bank. It belongs to a Course
+    (`question_bank.course_id`), not an Org, and its endpoints are under
+    `/courses/{course}/question-bank`. The rule is a condition on the check,
     not a derived grant.
 13. **Forum read** by `run_auditor`s on `open` Runs. _Decided._ Out of scope: the
     forum is a separate service.

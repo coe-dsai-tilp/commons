@@ -30,4 +30,14 @@ for f in "$here"/*.sql; do
   [ -e "$f" ] || continue
   psql -q -v ON_ERROR_STOP=1 -f "$f"
 done
+# The first platform admin: running twice, or for another person, adds nothing.
+boot="$mig/../bootstrap/platform_admin.sql"
+for who in first first second; do
+  psql -q -v oidc_subject="boot-$who" -v email="$who@example.org" -f "$boot" >/dev/null
+done
+got=$(psql -Atc "SELECT count(*) || ':' || string_agg(r.name, ',' ORDER BY r.name)
+  FROM role_grant g JOIN role r ON r.id = g.role_id JOIN app_user u ON u.id = g.user_id
+  WHERE u.oidc_subject LIKE 'boot-%'")
+[ "$got" = "2:platform_admin,run_auditor" ] || { echo "bootstrap: $got" >&2; exit 1; }
+
 echo "OK: $total migrations"

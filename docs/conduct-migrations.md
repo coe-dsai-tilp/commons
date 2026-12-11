@@ -66,9 +66,9 @@ Never rename or retype a column in place.
 - Do not roll the schema back because a deploy failed. Fix forward. The `down`
   blocks are for development.
 - The runner needs network access to the database in its private subnet.
-- How the gate is run is not decided. The choices are a Terraform-managed job
-  that the deployment depends on (one `tf apply`), or a CI step before
-  `tf apply`. It depends on the runtime, which is not chosen.
+- Suggested: a Terraform-managed job that the deployment depends on, in one
+  `tf apply`. The infrastructure code is outside this repository's scope for
+  now.
 
 ## Schema conventions
 
@@ -95,8 +95,30 @@ Never rename or retype a column in place.
   `UPDATE` and `DELETE`.
 - Login users and passwords are made by the infrastructure code, not by
   migrations.
-- Purging append-only rows after retention is an owner task. It is not designed
-  yet.
+- Removing old audit events is an owner task. See Retention and cleanup.
+
+## Retention and cleanup
+
+A scheduled worker task runs hourly:
+
+```sql
+SELECT cleanup_expired();
+SELECT audit_event_ensure_partitions();
+```
+
+`cleanup_expired()` deletes expired idempotency keys, and finished jobs and
+uploads older than 30 days. `audit_event_ensure_partitions()` keeps twelve
+months of partitions ahead.
+
+Audit events are kept for at least one year _(assumed; legal to confirm)_.
+After that the owner archives the oldest month to the log store, then runs
+`DROP TABLE audit_event_YYYY_MM`. The application cannot do either.
+
+Rows in `audit_event_default` mean the task stopped for a year. The owner has
+to move them before that month's partition can be made.
+
+The schema dump lists the partitions that exist on the day it is made, so
+their names change over time.
 
 ## Reference data
 
@@ -104,6 +126,21 @@ Never rename or retype a column in place.
   migration, with `ON CONFLICT DO NOTHING`.
 - Values that belong to one deployment (email pattern, repository URL, consent
   notices) are not seeded.
+
+## First platform admin
+
+`src/bootstrap/platform_admin.sql` is the entry point for Terraform at
+deployment. Run it after `dbmate up`:
+
+```sh
+psql "$DATABASE_URL" -v oidc_subject=... -v email=... \
+  -f src/bootstrap/platform_admin.sql
+```
+
+It creates the User and the `platform_admin` grant only if no active
+`platform_admin` exists. So a redeploy changes nothing, and does not bring back
+a grant that was ended while another admin exists. `oidc_subject` is the
+subject the identity broker issues for that person.
 
 ## Checking a change
 

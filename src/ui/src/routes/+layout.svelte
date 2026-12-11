@@ -26,7 +26,7 @@
         ['/me/notices', 'Notices', !!me()],
         ['/staff/runs', 'Staff runs', isStaff()],
         ['/staff/courses', 'Courses', can('course.create')],
-        ['/staff/question-banks', 'Question banks', can('qb.write')],
+        ['/staff/question-banks', 'Question bank', can('qb.write')],
         ['/staff/roles', 'Roles', can('role.read')],
         ['/staff/reports', 'Reports', can('report.handle')],
         ['/admin/users', 'Users', can('user.read')],

@@ -1,8 +1,8 @@
 # 07. Moderator handles a forum report
 
-Grievances under the IT Rules are outsourced to forge issues and are out of
-scope for now (see [future.md](../future.md)). This scenario covers the forum
-report only.
+Grievances under the IT Rules are private threads in the same forum service
+(see [future.md](../future.md)). This scenario covers the report on a post
+only.
 
 ## Actors
 
@@ -37,7 +37,7 @@ report only.
 - **Moderator is the subject of the report.** Route to another moderator or an
   `org_admin`.
 - **Grievance about content, a decision or personal data.** Handled outside
-  the platform through forge issues, for now.
+  this flow, as a private grievance thread in the forum service.
 
 ## Data touched
 

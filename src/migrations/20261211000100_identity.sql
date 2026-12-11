@@ -11,6 +11,7 @@ CREATE TABLE app_user (
   date_of_birth          date,
   is_minor               boolean,
   apaar_abc_id           text,
+  apaar_locks_at         timestamptz,
   identity_locked_at     timestamptz,
   onboarding_ends_at     timestamptz NOT NULL,
   onboarding_finished_at timestamptz,
@@ -39,6 +40,38 @@ CREATE FUNCTION app_user_derive_is_minor() RETURNS trigger LANGUAGE plpgsql AS $
 BEGIN
   NEW.is_minor := NEW.date_of_birth
     > ((now() AT TIME ZONE 'Asia/Kolkata')::date - interval '18 years')::date;
+  RETURN NEW;
+END $$;
+
+-- The APAAR id has its own window, as long as onboarding_window, which starts
+-- when the id is first set. The trigger owns apaar_locks_at.
+CREATE FUNCTION app_user_apaar_lock() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  prior_id    text;
+  prior_locks timestamptz;
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    prior_id := OLD.apaar_abc_id;
+    prior_locks := OLD.apaar_locks_at;
+  END IF;
+
+  IF NEW.status = 'erased' THEN
+    NEW.apaar_locks_at := NULL;
+    RETURN NEW;
+  END IF;
+
+  IF NEW.apaar_abc_id IS DISTINCT FROM prior_id
+     AND prior_locks <= now()
+     AND current_setting('commons.identity_override', true) IS DISTINCT FROM 'on' THEN
+    RAISE EXCEPTION 'identity-locked' USING ERRCODE = '23514';
+  END IF;
+
+  NEW.apaar_locks_at := prior_locks;
+  IF prior_locks IS NULL AND NEW.apaar_abc_id IS NOT NULL THEN
+    NEW.apaar_locks_at := now() + coalesce(
+      (SELECT (value #>> '{}')::interval FROM platform_setting WHERE key = 'onboarding_window'),
+      interval 'P7D');
+  END IF;
   RETURN NEW;
 END $$;
 
@@ -82,6 +115,8 @@ CREATE TRIGGER app_user_10_is_minor BEFORE INSERT OR UPDATE ON app_user
   FOR EACH ROW EXECUTE FUNCTION app_user_derive_is_minor();
 CREATE TRIGGER app_user_20_identity_lock BEFORE UPDATE ON app_user
   FOR EACH ROW EXECUTE FUNCTION app_user_identity_lock();
+CREATE TRIGGER app_user_25_apaar_lock BEFORE INSERT OR UPDATE ON app_user
+  FOR EACH ROW EXECUTE FUNCTION app_user_apaar_lock();
 CREATE TRIGGER app_user_30_updated_at BEFORE UPDATE ON app_user
   FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
@@ -169,3 +204,4 @@ DROP TABLE org;
 DROP TABLE app_user;
 DROP FUNCTION app_user_identity_lock();
 DROP FUNCTION app_user_derive_is_minor();
+DROP FUNCTION app_user_apaar_lock();

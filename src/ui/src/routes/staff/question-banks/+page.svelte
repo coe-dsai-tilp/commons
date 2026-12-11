@@ -5,13 +5,13 @@
   import Table from '#lib/components/Table.svelte';
   import Guard from '#lib/components/Guard.svelte';
   import { say } from '#lib/stub/db.svelte.ts';
-  import { banks } from './stub.ts';
+  import { versions } from './stub.ts';
 </script>
 
-<Page title="Question banks" scenarios="05, 14">
+<Page title="Question bank" scenarios="05, 14">
   <Guard need="qb.write">
-    <Table caption="Question banks of Data literacy" head={['Bank', 'Latest version', 'Questions']}>
-      {#each banks as b (b.name)}<tr><td>{b.name}</td><td>{b.version_no}</td><td>{b.questions}</td></tr>{/each}
+    <Table caption="Question bank of Data literacy" head={['Version', 'Questions', 'Tags']}>
+      {#each versions as b (b.version_no)}<tr><td>{b.version_no}</td><td>{b.questions}</td><td>{b.tags}</td></tr>{/each}
     </Table>
     <Box title="New version">
       <label class="block text-sm">Question archive <input type="file" accept=".zip" /></label>

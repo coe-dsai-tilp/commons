@@ -47,6 +47,8 @@
 - User (read contact details for notices)
 - Consent ledger (read)
 - An Incident entity is not modelled yet.
+- The incident record lives in a private ticket tracker, not in the forum
+  service, which may itself be what was breached.
 
 ## Compliance notes
 

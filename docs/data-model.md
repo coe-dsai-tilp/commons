@@ -50,7 +50,8 @@ erDiagram
     ORG ||--o{ COURSE : floats
     COURSE ||--o{ RUN : "offered as"
     COURSE ||--o{ ROLE_GRANT : "scope of"
-    COURSE ||--o{ QUESTION_BANK : owns
+    COURSE ||--o{ QUESTION_BANK : "bank versions"
+    QUESTION_BANK ||--o{ QUESTION_BANK_ITEM : lists
     RUN ||--o{ ROLE_GRANT : "scope of"
     RUN }o--o{ QUESTION_BANK : "revisions reference"
     RUN ||--o{ ENROLMENT : has
@@ -98,7 +99,8 @@ Types are indicative. The SQL is in `src/migrations/` (see
 | `legal_name`          | text, null  | The name returned by OIDC, taken at on-boarding. Null until on-boarding finishes. Locked after on-boarding (decision 4). See note 3 |
 | `date_of_birth`       | date, null  | Null until on-boarding finishes. Locked after on-boarding (decision 4) |
 | `is_minor`            | boolean, null | Derived from DOB. Null until on-boarding finishes. Recomputed, never hand-set |
-| `apaar_abc_id`        | text, null  | Optional (decision 3). Format and validation to confirm      |
+| `apaar_abc_id`        | text, null  | Optional (decision 3). Format and validation to confirm. May be set at any time while never set. Changes are allowed until `apaar_locks_at` |
+| `apaar_locks_at`      | timestamptz, null | Set when `apaar_abc_id` is first set: that time plus `onboarding_window`. After it, only the audited admin correction changes the id |
 | `identity_locked_at`  | timestamptz, null | Set when the on-boarding window closes                 |
 | `onboarding_ends_at`  | timestamptz | End of the "hot" window                                      |
 | `onboarding_finished_at` | timestamptz, null | Set when on-boarding is first finished. Null until then. The API shows it as `onboarding.finished` and `onboarding.finished_at` |
@@ -185,7 +187,7 @@ Rules:
 | `course_moderator` | run, course, org | everything `author` has, and `run.approve`, `run.reject`, `role.grant:author` and `role.grant:learner` within the scope (confirmed), `role.read` |
 | `forum_moderator` | run, course, org | `post.moderate`, `report.handle` |
 | `org_admin` | org | everything `course_moderator` has, and `course.create`, `role.grant:<role>` (any Org role), `run.takedown`, `run.restore`, `org.update`, `user.read`, `role.read`, `course.update` |
-| `platform_admin` | platform | `setting.update`, `role.update`, `run.takedown` and `run.restore` anywhere (`run.restore` _proposed, api.md section 7 item 22_), `user.suspend`, `user.correct_identity` (audited, with a reason), `user.read`, `role.read`, `role.grant:org_admin`, `role.grant:platform_admin` |
+| `platform_admin` | platform | `setting.update`, `role.update`, `run.takedown` and `run.restore` anywhere (`run.restore` _proposed, api.md section 7 item 22_), `user.suspend`, `user.correct_identity` (audited, with a reason), `user.read`, `role.read`, `role.grant:org_admin`, `role.grant:platform_admin`, `role.grant:privacy_officer`, `role.grant:log_auditor`, `role.grant:unbounded_reader` |
 | `log_auditor` | platform, org, run | `audit.read` (read-only). Needed for CERT-In log duty. Renamed from `auditor` to avoid confusion with `run_auditor` _(assumed)_ |
 | `privacy_officer` | platform | `consent.read`, `erasure.process`, `incident.manage` (DPDP workflows), `user.read`, `audit.read` |
 | `repo_reader` | run | `repo.read`: read the Run's forge repository and copy it into a new one. Granted by an `org_admin` _(name assumed)_ |
@@ -427,20 +429,35 @@ may override). Access, branch protection and revocation are in
 ### question_bank
 
 A separate, versioned archive of questions. Kept server-side so answer keys
-are never in the learner-facing bundle.
+are never in the learner-facing bundle. **A Course has one question bank**
+_(decided 2026-12-11)_. A row here is one version of it. What would have been
+separate named banks are tags on the questions.
 
 | Field          | Type         | Notes                                                      |
 |----------------|--------------|------------------------------------------------------------|
-| `course_id`    | FK Course    | The bank belongs to a Course. A Run may name only banks of its own Course |
-| `name`, `version_no` | text, int | Unique within the Course                                 |
-| `note`           | text, null   | What changed in this version                               |
-| `created_by`     | FK User      | Who added this version                                     |
+| `course_id`    | FK Course    | A Run may use only the bank of its own Course              |
+| `version_no`   | int          | Unique within the Course                                   |
+| `note`         | text, null   | What changed in this version                               |
+| `created_by`   | FK User      | Who added this version                                     |
 | `sha256`       | text         | Hash of the archive                                        |
 | `s3_key`       | text         | Server-only prefix. IAM access for the grading worker only |
-| `question_ids` | jsonb        | Ids available in this version, with tags and difficulty    |
 
-A quiz item in the bundle is only a descriptor (_assumed_): bank name, number of
-questions, tags, difficulty, time limit, and the sampler to use.
+### question_bank_item
+
+The questions of one version, by id and tags. Never the question or the answer.
+Append-only.
+
+| Field              | Type             | Notes                                     |
+|--------------------|------------------|-------------------------------------------|
+| `question_bank_id` | FK question_bank | Unique with `question_id`                 |
+| `question_id`      | text             |                                           |
+| `tags`             | jsonb            | Array of `key:value` strings, GIN-indexed |
+
+For example `["label:algebra", "tag:theory", "type:hard", "level:school-10"]`.
+Keys are free _(assumed)_. Difficulty is a tag.
+
+A quiz item in the bundle is only a descriptor (_assumed_): number of
+questions, tags to match, time limit, and the sampler to use.
 
 **Samplers.** The platform hosts named, versioned `QB_SAMPLER`s in its SDK. A
 draw is fully identified by `{seed, sampler_name, sampler_version}`. Sampler
@@ -513,6 +530,27 @@ The legal name comes from the locked User record.
 > `report`, the `forum_moderator` role and the `post.*` and `report.*`
 > permissions are kept here only as the intended shape for that service.
 
+**One forum service for four cases** _(decided 2026-12-11)_: discussion posts,
+reports on posts, content problem reports (scenario 10) and grievances
+(scenario 07). They share one shape: a thread with replies, a type, a status,
+an assignee, a due date and a resolution. Visibility, roles, deadlines and
+retention are set per type, and visibility defaults to private.
+
+| Type                   | Who sees it                       |
+|------------------------|-----------------------------------|
+| Discussion post        | Run members                       |
+| Report on a post       | Reporter and moderators           |
+| Content problem report | Reporter and authors              |
+| Grievance              | Complainant and Grievance Officer |
+
+Security breach incidents (scenario 09) are **not** in the forum. The forum may
+be what was breached, and Users do not open or reply to incidents. They are
+tracked in a private ticket tracker, and affected Users are told by Notice.
+
+The forum will probably need a self-chosen `display_name`, so that learners,
+minors especially, do not post under their legal names _(assumed)_. The two
+tables below predate this decision and cover only posts and reports.
+
 New in v2 (closes a v1 gap). Needed by scenario 07 and the IT Rules workflow.
 
 | Field          | Type        | Notes                                                      |
@@ -528,7 +566,8 @@ New in v2 (closes a v1 gap). Needed by scenario 07 and the IT Rules workflow.
 ### report
 
 A complaint about a post. Moderator actions are recorded here and in
-AuditEvent. A separate grievance entity under the IT Rules is still open.
+AuditEvent. Grievances are a private thread type of the forum service; their
+fields are not yet modelled.
 
 | Field          | Type        | Notes                                                      |
 |----------------|-------------|------------------------------------------------------------|
@@ -597,7 +636,7 @@ Stored results for the `Idempotency-Key` header (api.md, Retries).
 | `request_sha256`  | text          | A different body with the same key is refused |
 | `response_status` | int, null     | Null while the first request is running       |
 | `response_headers`, `response_body` | jsonb, null | Replayed on a retry |
-| `expires_at`      | timestamptz   | 24 hours. Something must delete expired rows, and nothing is designed for that yet |
+| `expires_at`      | timestamptz   | 24 hours. The hourly cleanup deletes expired rows |
 
 ### AuditEvent (append-only)
 
@@ -614,6 +653,10 @@ Stored results for the `Idempotency-Key` header (api.md, Retries).
 | `run_id`       | FK Run, null | Set at INSERT from the event's target                    |
 
 `org_id` and `run_id` are set from the event's target and never updated. Platform-level events (for example `setting.update`) leave both null, and only platform-scope `log_auditor`s see them.
+
+`audit_event` is partitioned by month (IST). Retention is at least one year
+_(assumed; legal to confirm against CERT-In and the DPDP Rules)_. See
+[conduct-migrations.md](conduct-migrations.md), Retention and cleanup.
 
 ### platform_setting
 
@@ -687,6 +730,7 @@ Carried over from v1.
 **Identity lock (decision 4)**
 - `legal_name` and `date_of_birth` can change only while `now() <
   onboarding_ends_at` and `identity_locked_at` is null.
+- `apaar_abc_id` locks the same way, but its window starts when it is first set.
 - After the lock, a change needs an audited admin correction path _(assumed)_,
   with a reason.
 - Enforce it in the database (trigger or constraint), not only in the app.
@@ -768,8 +812,8 @@ Carried over from v1.
 | 8 Real client information through the edge    | `AuditEvent.client_ip`                                   |
 | 9 ID verification through HEIs                | Now: OIDC email pattern. Later: `Org`, `user_org_verification` |
 | 10 3-2-1 log retention                        | Outside the DB: log shipping, with `AuditEvent` a source |
-| 11 Breach and incident workflow               | Not modelled yet. Needs an Incident entity later         |
-| 12 Moderation and grievance workflow          | `forum_post`, `report`. Grievance entity still open      |
+| 11 Breach and incident workflow               | Private ticket tracker, outside the forum. Not modelled  |
+| 12 Moderation and grievance workflow          | Forum service. Grievance fields not modelled             |
 
 ## Decided in review (2026-12-09)
 
@@ -788,6 +832,9 @@ Carried over from v1.
 9. **HEI:** an Org that verifies people, for now. A tenant is future. A User may
    belong to several Orgs.
 10. **Grievance workflow:** outsourced to forge issues. Out of scope.
+    _Superseded 2026-12-11:_ grievances are private threads in the forum
+    service, since a learner may have no forge account and a complaint may hold
+    personal data.
 11. **ID verification:** OIDC and email for now. Other methods are future.
 12. **Certificate verification:** future, a SWAYAM compliance milestone.
 13. **Erasure versus audit:** accepted provisionally (opaque actor key).
@@ -825,8 +872,8 @@ Carried over from v1.
   access to S3. This needs an `upload` table. Size cap, part size and expiry
   are platform settings.
 - **Question-bank write access:** Course-scoped. An author of any Run in the
-  Course gets `qb.write` on that Course's banks. Banks belong to a Course, not
-  an Org.
+  Course gets `qb.write` on that Course's bank. The bank belongs to a Course, not
+  an Org. One bank per Course (2026-12-11).
 - **Suspended Runs:** the status to restore is kept in `run.meta.suspended_from`,
   not a column.
 - **Run access:** `access_mode` open, preview or closed, with audience `all` or

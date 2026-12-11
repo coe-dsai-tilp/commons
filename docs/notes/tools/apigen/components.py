@@ -74,7 +74,6 @@ def parameters():
         "ItemIdPath": _path("item_id", S("ItemId"), "The item id `ccc-rrr-ii`.", "a3f-0b2-07"),
         "RevNo": _path("rev_no", {"type": "integer", "format": "int32", "minimum": 1}, "The revision number.", 3),
         "RoleNamePath": _path("name", S("RoleName"), "The role name.", "course_moderator"),
-        "BankName": _path("name", S("Slug"), "The question bank name. Follows the slug pattern.", "week-quizzes"),
         "VersionNo": _path("version_no", {"type": "integer", "format": "int32", "minimum": 1}, "The bank version number.", 2),
         "SettingKey": _path("key", S("SettingKey"), "The setting key.", "upload_part_size"),
         "PartNumber": _path("n", {"type": "integer", "format": "int32", "minimum": 1},

@@ -201,7 +201,7 @@
       "patch": {
         "operationId": "updateMe",
         "summary": "Edit the caller's User",
-        "description": "JSON Merge Patch of `meta`. `date_of_birth` and `apaar_abc_id` only inside the on-boarding window, else `409 identity-locked`.\n\n**Permission:** Signed in.",
+        "description": "JSON Merge Patch of `meta`. `date_of_birth` only inside the on-boarding window, and `apaar_abc_id` until `apaar_locks_at`, else `409 identity-locked`.\n\n**Permission:** Signed in.",
         "tags": [
           "Users"
         ],
@@ -317,7 +317,7 @@
       "post": {
         "operationId": "finishOnboarding",
         "summary": "Finish on-boarding",
-        "description": "Finish, or redo inside the window, on-boarding (flow 1). Checks `email_verified` and `email_pattern` (`403 email-not-allowed`, nothing saved). Sets `legal_name` from the token, saves `date_of_birth` and the consent rows, and sets `onboarding_finished_at`, in one transaction. A grant of every `required` purpose is needed, and the notice sent must be the one offered, or `422 validation`. Inside the window it may be sent again: `legal_name` is re-read from the token, and `date_of_birth` and `apaar_abc_id` can change (assumed). After the window, `409 identity-locked`. A minor finishes on-boarding but cannot enrol.\n\n**Permission:** Signed in.",
+        "description": "Finish, or redo inside the window, on-boarding (flow 1). Checks `email_verified` and `email_pattern` (`403 email-not-allowed`, nothing saved). Sets `legal_name` from the token, saves `date_of_birth` and the consent rows, and sets `onboarding_finished_at`, in one transaction. A grant of every `required` purpose is needed, and the notice sent must be the one offered, or `422 validation`. Inside the window it may be sent again: `legal_name` is re-read from the token, and `date_of_birth` can change (assumed). After the window, `409 identity-locked`. `apaar_abc_id` changes until `apaar_locks_at`. A minor finishes on-boarding but cannot enrol.\n\n**Permission:** Signed in.",
         "tags": [
           "Users"
         ],
@@ -339,6 +339,7 @@
                   "dataValue": {
                     "date_of_birth": "2004-05-17",
                     "apaar_abc_id": null,
+                    "apaar_locks_at": null,
                     "consents": [
                       {
                         "purpose": "platform_use",
@@ -1212,6 +1213,7 @@
                       "is_minor": false,
                       "email": "asha@example.ac.in",
                       "apaar_abc_id": null,
+                      "apaar_locks_at": null,
                       "status": "suspended",
                       "onboarding": {
                         "finished": true,
@@ -1399,6 +1401,7 @@
                       "is_minor": false,
                       "email": "asha@example.ac.in",
                       "apaar_abc_id": null,
+                      "apaar_locks_at": null,
                       "status": "active",
                       "onboarding": {
                         "finished": true,
@@ -1588,6 +1591,7 @@
                       "is_minor": false,
                       "email": "asha@example.ac.in",
                       "apaar_abc_id": null,
+                      "apaar_locks_at": null,
                       "status": "active",
                       "onboarding": {
                         "finished": true,
@@ -5986,7 +5990,7 @@
       "post": {
         "operationId": "appendRevision",
         "summary": "Append a revision",
-        "description": "Append a revision (flow 2, step 3). `bundle` and `forge` return `202` with a Job `revision.build`; the worker builds and appends it. A `bundle` upload must be `complete` (`409 upload-incomplete` if `open`, `409 upload-closed` if `aborted` or `expired`), unused and created for this Run (`409 upload-unusable` otherwise, including a question-bank upload). The worker commits the upload to the Run's repository and builds from that commit, and fails the Job with `validation` if the whole-file `sha256` does not match. A `forge` commit must be a full SHA on a protected branch of the Run's own repository, else the Job fails with `validation`. If the revision would drop item ids used by attempts or progress, the Job fails with `item-ids-in-use` and nothing is appended. `question_bank_id` must name a version of a bank of the Run's Course, or `422 validation`. `schedule` is synchronous: it copies the current revision, replaces the entries given, and returns `201` with the new Revision; `Location` is `/api/v1/runs/{run}/revisions/{rev_no}`.\n\n**Permission:** `revision.append`.",
+        "description": "Append a revision (flow 2, step 3). `bundle` and `forge` return `202` with a Job `revision.build`; the worker builds and appends it. A `bundle` upload must be `complete` (`409 upload-incomplete` if `open`, `409 upload-closed` if `aborted` or `expired`), unused and created for this Run (`409 upload-unusable` otherwise, including a question-bank upload). The worker commits the upload to the Run's repository and builds from that commit, and fails the Job with `validation` if the whole-file `sha256` does not match. A `forge` commit must be a full SHA on a protected branch of the Run's own repository, else the Job fails with `validation`. If the revision would drop item ids used by attempts or progress, the Job fails with `item-ids-in-use` and nothing is appended. `question_bank_id` must name a version of the bank of the Run's Course, or `422 validation`. `schedule` is synchronous: it copies the current revision, replaces the entries given, and returns `201` with the new Revision; `Location` is `/api/v1/runs/{run}/revisions/{rev_no}`.\n\n**Permission:** `revision.append`.",
         "tags": [
           "Revisions"
         ],
@@ -6078,7 +6082,6 @@
                       },
                       "question_bank": {
                         "id": "316d7a82-0605-4ccb-abfe-a7f672bd6e18",
-                        "name": "week-quizzes",
                         "version_no": 2
                       },
                       "source_repo": "https://github.com/org/intro-signals",
@@ -6237,7 +6240,6 @@
                           },
                           "question_bank": {
                             "id": "316d7a82-0605-4ccb-abfe-a7f672bd6e18",
-                            "name": "week-quizzes",
                             "version_no": 2
                           },
                           "source_repo": "https://github.com/org/intro-signals",
@@ -6516,13 +6518,10 @@
         "x-if-match": "none"
       }
     },
-    "/courses/{course}/question-banks/{name}/uploads": {
+    "/courses/{course}/question-bank/uploads": {
       "parameters": [
         {
           "$ref": "#/components/parameters/CourseKey"
-        },
-        {
-          "$ref": "#/components/parameters/BankName"
         },
         {
           "$ref": "#/components/parameters/XRequestId"
@@ -6531,7 +6530,7 @@
       "post": {
         "operationId": "createQuestionBankUpload",
         "summary": "Open a question bank upload",
-        "description": "Open a multipart upload for a bank. Parts go to `PUT /uploads/{id}/parts/{n}` and completion to `POST /uploads/{id}/complete`. `qb.write` passes for an `author` of any Run in the Course, or `author` at Course or Org scope. `Location` is `/api/v1/uploads/{id}`.\n\n**Permission:** `qb.write`.",
+        "description": "Open a multipart upload for the bank. Parts go to `PUT /uploads/{id}/parts/{n}` and completion to `POST /uploads/{id}/complete`. `qb.write` passes for an `author` of any Run in the Course, or `author` at Course or Org scope. `Location` is `/api/v1/uploads/{id}`.\n\n**Permission:** `qb.write`.",
         "tags": [
           "Question banks"
         ],
@@ -6655,13 +6654,10 @@
         "x-if-match": "none"
       }
     },
-    "/courses/{course}/question-banks/{name}/versions": {
+    "/courses/{course}/question-bank/versions": {
       "parameters": [
         {
           "$ref": "#/components/parameters/CourseKey"
-        },
-        {
-          "$ref": "#/components/parameters/BankName"
         },
         {
           "$ref": "#/components/parameters/XRequestId"
@@ -6670,7 +6666,7 @@
       "post": {
         "operationId": "appendQuestionBankVersion",
         "summary": "Build a question bank version",
-        "description": "Start a Job `qb.build` that builds version n+1; a new `name` starts at version 1. The upload must be a `complete`, unused bank upload of this Course. Parts missing give `409 upload-incomplete`; an expired or aborted upload gives `409 upload-closed`; `409 upload-unusable` only for an upload that is already used, belongs to another Run or Course, or is the wrong kind. The Job's result carries `question_bank_id` and `version_no`.\n\n**Permission:** `qb.write`.",
+        "description": "Start a Job `qb.build` that builds version n+1; the first is version 1. The upload must be a `complete`, unused bank upload of this Course. Parts missing give `409 upload-incomplete`; an expired or aborted upload gives `409 upload-closed`; `409 upload-unusable` only for an upload that is already used, belongs to another Run or Course, or is the wrong kind. The Job's result carries `question_bank_id` and `version_no`.\n\n**Permission:** `qb.write`.",
         "tags": [
           "Question banks"
         ],
@@ -6794,7 +6790,7 @@
       "get": {
         "operationId": "listQuestionBankVersions",
         "summary": "List question bank versions",
-        "description": "Versions, newest first, with hashes and question ids. Never the questions.\n\n**Permission:** `qb.write` or `run.write` in the Course.",
+        "description": "Versions, newest first, with hashes, question ids and tags. Never the questions.\n\n**Permission:** `qb.write` or `run.write` in the Course.",
         "tags": [
           "Question banks"
         ],
@@ -6831,7 +6827,6 @@
                             "short": "intro-signals",
                             "code": "a3f"
                           },
-                          "name": "week-quizzes",
                           "version_no": 2,
                           "note": "Add week 3 questions",
                           "sha256": "77ab4e6e0bf69c7c98cb58da4455b8b0363522b894387aaef6574dd7d55f17c1",
@@ -6839,9 +6834,10 @@
                             {
                               "id": "q-001",
                               "tags": [
-                                "sampling"
-                              ],
-                              "difficulty": 2
+                                "label:algebra",
+                                "type:hard",
+                                "level:school-10"
+                              ]
                             }
                           ],
                           "created_by": {
@@ -6891,7 +6887,7 @@
         "x-if-match": "none"
       }
     },
-    "/courses/{course}/question-banks": {
+    "/courses/{course}/question-bank": {
       "parameters": [
         {
           "$ref": "#/components/parameters/CourseKey"
@@ -6901,23 +6897,15 @@
         }
       ],
       "get": {
-        "operationId": "listQuestionBanks",
-        "summary": "List question banks",
-        "description": "Bank names of the Course, each with its latest version, sorted by name (assumed).\n\n**Permission:** `qb.write` or `run.write` in the Course.",
+        "operationId": "getQuestionBank",
+        "summary": "Read the question bank",
+        "description": "The Course's one bank, with its latest version. `404` while there is none.\n\n**Permission:** `qb.write` or `run.write` in the Course.",
         "tags": [
           "Question banks"
         ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Cursor"
-          },
-          {
-            "$ref": "#/components/parameters/Limit"
-          }
-        ],
         "responses": {
           "200": {
-            "description": "A page of banks.",
+            "description": "The bank.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/XRequestId"
@@ -6926,39 +6914,32 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/QuestionBankList"
+                  "$ref": "#/components/schemas/QuestionBank"
                 },
                 "examples": {
                   "example": {
-                    "summary": "A page of banks.",
+                    "summary": "The bank.",
                     "dataValue": {
-                      "items": [
-                        {
-                          "name": "week-quizzes",
-                          "course": {
-                            "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
-                            "short": "intro-signals",
-                            "code": "a3f"
-                          },
-                          "latest": {
-                            "id": "6d285c05-d854-4110-b455-22892c92c569",
-                            "course": {
-                              "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
-                              "short": "intro-signals",
-                              "code": "a3f"
-                            },
-                            "name": "week-quizzes",
-                            "version_no": 2,
-                            "note": "Add week 3 questions",
-                            "sha256": "77ab4e6e0bf69c7c98cb58da4455b8b0363522b894387aaef6574dd7d55f17c1",
-                            "created_by": {
-                              "id": "6f1c2b7e-4a9d-4c51-8e3f-1b2a3c4d5e6f"
-                            },
-                            "created_at": "2026-12-09T15:15:00+05:30"
-                          }
-                        }
-                      ],
-                      "next_cursor": null
+                      "course": {
+                        "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
+                        "short": "intro-signals",
+                        "code": "a3f"
+                      },
+                      "latest": {
+                        "id": "6d285c05-d854-4110-b455-22892c92c569",
+                        "course": {
+                          "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
+                          "short": "intro-signals",
+                          "code": "a3f"
+                        },
+                        "version_no": 2,
+                        "note": "Add week 3 questions",
+                        "sha256": "77ab4e6e0bf69c7c98cb58da4455b8b0363522b894387aaef6574dd7d55f17c1",
+                        "created_by": {
+                          "id": "6f1c2b7e-4a9d-4c51-8e3f-1b2a3c4d5e6f"
+                        },
+                        "created_at": "2026-12-09T15:15:00+05:30"
+                      }
                     }
                   }
                 }
@@ -6967,7 +6948,7 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated",
-            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`, `reauthentication-required`. `reauthentication-required` only for a `query.unbounded` caller who asks for more than a normal page and whose `auth_time` is older than `unbounded_max_age`."
+            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`."
           },
           "403": {
             "$ref": "#/components/responses/Forbidden",
@@ -6980,10 +6961,6 @@
           "410": {
             "$ref": "#/components/responses/Gone",
             "description": "Gone. Problem types: `user-erased`."
-          },
-          "422": {
-            "$ref": "#/components/responses/UnprocessableContent",
-            "description": "Unprocessable content. Problem types: `validation`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests",
@@ -6999,13 +6976,10 @@
         "x-if-match": "none"
       }
     },
-    "/courses/{course}/question-banks/{name}/versions/{version_no}": {
+    "/courses/{course}/question-bank/versions/{version_no}": {
       "parameters": [
         {
           "$ref": "#/components/parameters/CourseKey"
-        },
-        {
-          "$ref": "#/components/parameters/BankName"
         },
         {
           "$ref": "#/components/parameters/VersionNo"
@@ -8615,7 +8589,7 @@
         "minLength": 3,
         "maxLength": 64,
         "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
-        "description": "Lowercase letters and digits in words joined by single hyphens, 3 to 64 characters (length assumed). The short form of a Course, and the form of a question bank name.",
+        "description": "Lowercase letters and digits in words joined by single hyphens, 3 to 64 characters (length assumed). The short form of a Course.",
         "examples": [
           "intro-signals"
         ]
@@ -8946,7 +8920,7 @@
           "user.erasure",
           "system.identity_lock"
         ],
-        "description": "Kind of Job (api.md section 3).\n\n| Kind | Started by | `result` on success |\n|---|---|---|\n| `revision.build` | `POST /runs/{run}/revisions` (`bundle`, `forge`) | `{\"rev_no\": 4}` |\n| `repo.create` | `POST /courses/{course}/runs` (the `201` carries `job`) | None (assumed) |\n| `repo.sync_access` | Grant, Run status or User status changes (the forge revocation cascade). Name assumed | None (assumed) |\n| `qb.build` | `POST /courses/{course}/question-banks/{name}/versions` | `{\"question_bank_id\": \"...\", \"version_no\": 2}` |\n| `run.purge` | `POST /runs/{run}/suspend` | `{\"purged\": true}` |\n| `run.rebuild_public` | `POST /runs/{run}/restore`, any change of access, a new revision of a public Run | `{\"rev_no\": 4}` |\n| `run.status_move` | System, at the Run's dates | `{\"from\": \"scheduled\", \"to\": \"enrolling\"}` |\n| `certificate.issue` | System, when `certificate_rules` are met | `{\"serial\": \"...\"}` |\n| `user.erasure` | `POST /users/me/erasure` | `{\"erased\": true}` |\n| `system.identity_lock` | System, at `onboarding_ends_at` | `{\"user\": {\"id\": \"...\"}}` |"
+        "description": "Kind of Job (api.md section 3).\n\n| Kind | Started by | `result` on success |\n|---|---|---|\n| `revision.build` | `POST /runs/{run}/revisions` (`bundle`, `forge`) | `{\"rev_no\": 4}` |\n| `repo.create` | `POST /courses/{course}/runs` (the `201` carries `job`) | None (assumed) |\n| `repo.sync_access` | Grant, Run status or User status changes (the forge revocation cascade). Name assumed | None (assumed) |\n| `qb.build` | `POST /courses/{course}/question-bank/versions` | `{\"question_bank_id\": \"...\", \"version_no\": 2}` |\n| `run.purge` | `POST /runs/{run}/suspend` | `{\"purged\": true}` |\n| `run.rebuild_public` | `POST /runs/{run}/restore`, any change of access, a new revision of a public Run | `{\"rev_no\": 4}` |\n| `run.status_move` | System, at the Run's dates | `{\"from\": \"scheduled\", \"to\": \"enrolling\"}` |\n| `certificate.issue` | System, when `certificate_rules` are met | `{\"serial\": \"...\"}` |\n| `user.erasure` | `POST /users/me/erasure` | `{\"erased\": true}` |\n| `system.identity_lock` | System, at `onboarding_ends_at` | `{\"user\": {\"id\": \"...\"}}` |"
       },
       "JobStatus": {
         "type": "string",
@@ -9668,6 +9642,7 @@
           "is_minor",
           "email",
           "apaar_abc_id",
+          "apaar_locks_at",
           "status",
           "onboarding",
           "grants",
@@ -9712,6 +9687,14 @@
               "null"
             ],
             "description": "Optional APAAR/ABC id. Format to confirm."
+          },
+          "apaar_locks_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When `apaar_abc_id` locks: the time it was first set plus `onboarding_window`. Null while never set."
           },
           "status": {
             "allOf": [
@@ -10648,15 +10631,11 @@
         "description": "The question bank version a revision names.",
         "required": [
           "id",
-          "name",
           "version_no"
         ],
         "properties": {
           "id": {
             "$ref": "#/components/schemas/Uuid"
-          },
-          "name": {
-            "$ref": "#/components/schemas/Slug"
           },
           "version_no": {
             "type": "integer",
@@ -10804,7 +10783,7 @@
                 "$ref": "#/components/schemas/UuidOrNull"
               }
             ],
-            "description": "A version of a bank of the Run's Course, or `422 validation`."
+            "description": "A version of the bank of the Run's Course, or `422 validation`."
           }
         }
       },
@@ -10835,7 +10814,7 @@
                 "$ref": "#/components/schemas/UuidOrNull"
               }
             ],
-            "description": "A version of a bank of the Run's Course, or `422 validation`."
+            "description": "A version of the bank of the Run's Course, or `422 validation`."
           }
         }
       },
@@ -11001,7 +10980,6 @@
         "required": [
           "id",
           "course",
-          "name",
           "version_no",
           "note",
           "sha256",
@@ -11019,9 +10997,6 @@
           },
           "course": {
             "$ref": "#/components/schemas/CourseRef"
-          },
-          "name": {
-            "$ref": "#/components/schemas/Slug"
           },
           "version_no": {
             "type": "integer",
@@ -11048,11 +11023,10 @@
       },
       "QuestionInfo": {
         "type": "object",
-        "description": "A question id with its tags and difficulty. Never the question.",
+        "description": "A question id with its tags. Never the question.",
         "required": [
           "id",
-          "tags",
-          "difficulty"
+          "tags"
         ],
         "properties": {
           "id": {
@@ -11061,12 +11035,10 @@
           "tags": {
             "type": "array",
             "items": {
-              "type": "string"
-            }
-          },
-          "difficulty": {
-            "type": "integer",
-            "format": "int32"
+              "type": "string",
+              "pattern": "^[a-z0-9_-]+:[a-z0-9_.-]+$"
+            },
+            "description": "`key:value` strings, for example `type:hard` (pattern assumed)."
           }
         }
       },
@@ -11094,16 +11066,12 @@
       },
       "QuestionBank": {
         "type": "object",
-        "description": "A bank name of a Course, with its latest version.",
+        "description": "The one question bank of a Course, with its latest version.",
         "required": [
-          "name",
           "course",
           "latest"
         ],
         "properties": {
-          "name": {
-            "$ref": "#/components/schemas/Slug"
-          },
           "course": {
             "$ref": "#/components/schemas/CourseRef"
           },
@@ -11890,7 +11858,7 @@
               "string",
               "null"
             ],
-            "description": "Only inside the on-boarding window, else `409 identity-locked`."
+            "description": "Only until `apaar_locks_at`, else `409 identity-locked`."
           },
           "meta": {
             "$ref": "#/components/schemas/Meta"
@@ -11929,7 +11897,7 @@
               "string",
               "null"
             ],
-            "description": "Assumed to be a locked field too (flow 1, step 5)."
+            "description": "A locked field once `apaar_locks_at` has passed."
           },
           "reason": {
             "type": "string",
@@ -12238,7 +12206,7 @@
       },
       "QuestionBankVersionCreate": {
         "type": "object",
-        "description": "Body of `POST /courses/{course}/question-banks/{name}/versions`.",
+        "description": "Body of `POST /courses/{course}/question-bank/versions`.",
         "required": [
           "upload_id"
         ],
@@ -12797,29 +12765,6 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Revision"
-            }
-          },
-          "next_cursor": {
-            "$ref": "#/components/schemas/CursorOrNull"
-          },
-          "truncated": {
-            "type": "boolean",
-            "description": "True when the depth cap for the caller ended the list. `next_cursor` is then null. Absent otherwise."
-          }
-        }
-      },
-      "QuestionBankList": {
-        "type": "object",
-        "description": "A page of bank names, each with its latest version.",
-        "required": [
-          "items",
-          "next_cursor"
-        ],
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/QuestionBank"
             }
           },
           "next_cursor": {
@@ -13707,16 +13652,6 @@
         "required": true,
         "example": "course_moderator"
       },
-      "BankName": {
-        "name": "name",
-        "in": "path",
-        "description": "The question bank name. Follows the slug pattern.",
-        "schema": {
-          "$ref": "#/components/schemas/Slug"
-        },
-        "required": true,
-        "example": "week-quizzes"
-      },
       "VersionNo": {
         "name": "version_no",
         "in": "path",
@@ -13945,6 +13880,7 @@
           "is_minor": false,
           "email": "asha@example.ac.in",
           "apaar_abc_id": null,
+          "apaar_locks_at": null,
           "status": "active",
           "onboarding": {
             "finished": true,
@@ -14114,7 +14050,6 @@
             "short": "intro-signals",
             "code": "a3f"
           },
-          "name": "week-quizzes",
           "version_no": 2,
           "note": "Add week 3 questions",
           "sha256": "77ab4e6e0bf69c7c98cb58da4455b8b0363522b894387aaef6574dd7d55f17c1",
@@ -14122,9 +14057,10 @@
             {
               "id": "q-001",
               "tags": [
-                "sampling"
-              ],
-              "difficulty": 2
+                "label:algebra",
+                "type:hard",
+                "level:school-10"
+              ]
             }
           ],
           "created_by": {
@@ -14196,7 +14132,6 @@
           },
           "question_bank": {
             "id": "316d7a82-0605-4ccb-abfe-a7f672bd6e18",
-            "name": "week-quizzes",
             "version_no": 2
           },
           "source_repo": "https://github.com/org/intro-signals",

@@ -60,7 +60,7 @@ export const items = (rrr: string): Item[] => [
 
 const user = (id: string, legal_name: string | null, over: Partial<User> = {}): User => ({
   id, legal_name, date_of_birth: '2001-04-12', is_minor: false, email: `${id}@students.example.ac.in`,
-  apaar_abc_id: null, status: 'active',
+  apaar_abc_id: null, apaar_locks_at: null, status: 'active',
   onboarding: { finished: true, finished_at: now, ends_at: now, identity_locked_at: now },
   grants: [], notices: [], meta: {}, ...stamp, ...over
 });

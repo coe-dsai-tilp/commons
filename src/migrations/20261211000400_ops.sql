@@ -5,7 +5,7 @@
 SET LOCAL lock_timeout = '5s';
 
 CREATE TABLE audit_event (
-  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  id            uuid NOT NULL DEFAULT gen_random_uuid(),
   occurred_at   timestamptz NOT NULL DEFAULT now(),
   actor_user_id uuid REFERENCES app_user (id),
   action        text NOT NULL CHECK (action IN (
@@ -67,8 +67,9 @@ CREATE TABLE audit_event (
   org_id        uuid REFERENCES org (id),
   run_id        uuid REFERENCES run (id),
   created_at    timestamptz NOT NULL DEFAULT now(),
-  CHECK ((object_type IS NULL) = (object_id IS NULL))
-);
+  CHECK ((object_type IS NULL) = (object_id IS NULL)),
+  PRIMARY KEY (id, occurred_at)
+) PARTITION BY RANGE (occurred_at);
 CREATE INDEX audit_event_occurred_at_idx ON audit_event (occurred_at DESC, id);
 CREATE INDEX audit_event_actor_idx ON audit_event (actor_user_id, occurred_at DESC);
 CREATE INDEX audit_event_object_idx ON audit_event (object_id, occurred_at DESC);
@@ -80,6 +81,33 @@ CREATE TRIGGER audit_event_append_only BEFORE UPDATE OR DELETE ON audit_event
 CREATE TRIGGER audit_event_no_truncate BEFORE TRUNCATE ON audit_event
   FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();
 REVOKE UPDATE, DELETE ON audit_event FROM commons_app;
+
+-- One partition per month in IST, so that retention can drop a whole month.
+-- The default partition only catches rows if nobody made the month in time.
+CREATE TABLE audit_event_default PARTITION OF audit_event DEFAULT;
+REVOKE UPDATE, DELETE ON audit_event_default FROM commons_app;
+
+-- Runs as the owner, because the application may not create tables.
+CREATE FUNCTION audit_event_ensure_partitions(months_ahead int DEFAULT 12)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, public SET timezone = 'Asia/Kolkata' AS $$
+DECLARE
+  month timestamptz;
+  part  text;
+BEGIN
+  FOR i IN 0 .. months_ahead LOOP
+    month := date_trunc('month', now()) + make_interval(months => i);
+    part := 'audit_event_' || to_char(month, 'YYYY_MM');
+    IF to_regclass('public.' || part) IS NULL THEN
+      EXECUTE format('CREATE TABLE public.%I PARTITION OF public.audit_event FOR VALUES FROM (%L) TO (%L)',
+                     part, month, month + interval '1 month');
+      EXECUTE format('REVOKE UPDATE, DELETE ON public.%I FROM commons_app', part);
+    END IF;
+  END LOOP;
+END $$;
+REVOKE ALL ON FUNCTION audit_event_ensure_partitions(int) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION audit_event_ensure_partitions(int) TO commons_app;
+SELECT audit_event_ensure_partitions();
 
 CREATE TABLE platform_setting (
   id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -110,9 +138,19 @@ CREATE INDEX idempotency_key_expires_at_idx ON idempotency_key (expires_at);
 CREATE TRIGGER idempotency_key_updated_at BEFORE UPDATE ON idempotency_key
   FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
+-- The hourly cleanup. Uploads and jobs are kept for 30 days (data-model.md).
+CREATE FUNCTION cleanup_expired() RETURNS void LANGUAGE sql AS $$
+  DELETE FROM idempotency_key WHERE expires_at < now();
+  DELETE FROM job WHERE status IN ('succeeded', 'failed') AND finished_at < now() - interval '30 days';
+  DELETE FROM upload u WHERE u.created_at < now() - interval '30 days'
+    AND NOT EXISTS (SELECT 1 FROM job j WHERE j.upload_id = u.id AND j.status IN ('queued', 'processing'));
+$$;
+
 -- migrate:down
 SET LOCAL lock_timeout = '5s';
 
+DROP FUNCTION cleanup_expired();
 DROP TABLE idempotency_key;
 DROP TABLE platform_setting;
 DROP TABLE audit_event;
+DROP FUNCTION audit_event_ensure_partitions(int);
