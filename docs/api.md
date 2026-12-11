@@ -938,6 +938,7 @@ used in the data model and the scenarios.
 | `user.suspend`, `user.unsuspend` | The admin actions |
 | `user.read` | `GET /users/{id}` by someone else |
 | `user.erasure_request` | `POST /users/me/erasure` |
+| `user.erasure_cancel` | `POST /users/me/erasure/cancel` |
 | `user.erase` | The `user.erasure` Job finishes |
 | `query.unbounded` | A call used the exemption from the page and depth limits. `detail` holds the endpoint and the filter |
 | `consent.grant`, `consent.withdraw` | A consent row is appended |

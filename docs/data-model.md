@@ -85,7 +85,9 @@ refer to items by a string `item_id`, not by a foreign key.
 
 ## Entities
 
-Types are indicative. Every table also has `id` (UUID), `created_at` and
+Types are indicative. The SQL is in `src/migrations/` (see
+[conduct-migrations.md](conduct-migrations.md)), where the User table is
+`app_user`. Every table also has `id` (UUID), `created_at` and
 `updated_at`, unless it is append-only (then no `updated_at`).
 
 ### User
@@ -102,7 +104,7 @@ Types are indicative. Every table also has `id` (UUID), `created_at` and
 | `onboarding_finished_at` | timestamptz, null | Set when on-boarding is first finished. Null until then. The API shows it as `onboarding.finished` and `onboarding.finished_at` |
 | `email`               | text        | From OIDC. Checked against a configurable pattern (platform setting `email_pattern`). Verified by OIDC `email_verified` _(assumed)_ |
 | `status`              | enum        | active, suspended, erasure_pending, erased _(assumed)_       |
-| `meta`                | jsonb       | Unforeseen metadata. GIN-indexed. See note 4                 |
+| `meta`                | jsonb       | Unforeseen metadata. GIN-indexed. See note 4. While an erasure is pending, `meta.erasure_from` holds the status that cancelling restores _(assumed)_ |
 
 There is **no UIDAI number**, no Aadhaar number and no Aadhaar-derived value
 in any column (decision 3).
@@ -430,7 +432,9 @@ are never in the learner-facing bundle.
 | Field          | Type         | Notes                                                      |
 |----------------|--------------|------------------------------------------------------------|
 | `course_id`    | FK Course    | The bank belongs to a Course. A Run may name only banks of its own Course |
-| `name`, `version_no` | text, int | Unique pair                                              |
+| `name`, `version_no` | text, int | Unique within the Course                                 |
+| `note`           | text, null   | What changed in this version                               |
+| `created_by`     | FK User      | Who added this version                                     |
 | `sha256`       | text         | Hash of the archive                                        |
 | `s3_key`       | text         | Server-only prefix. IAM access for the grading worker only |
 | `question_ids` | jsonb        | Ids available in this version, with tags and difficulty    |
@@ -553,6 +557,7 @@ append-only. Rows are deleted after 30 days _(assumed)_.
 | `run_id`     | FK Run, null  | Null for question-bank and system jobs                 |
 | `course_id`  | FK Course, null | Set for question-bank jobs                           |
 | `upload_id`  | FK upload, null | Unique, so an upload is used once                    |
+| `params`     | jsonb         | The worker's input, such as revision kind, note, `source_commit` or enrolment. The queue message carries only `job_id` _(assumed)_ |
 | `result`     | jsonb, null   | For example `{"rev_no": 4}`                            |
 | `problem`    | jsonb, null   | RFC 9457 problem details on failure                    |
 | `warnings`   | jsonb         | Non-blocking findings, such as WCAG                    |
@@ -580,6 +585,19 @@ S3 multipart upload; clients have no write access to S3.
 Received parts are read from S3 (`ListParts`), not stored. Rows are deleted
 after 30 days _(assumed)_. Limits are platform settings: `upload_max_bytes`,
 `upload_part_size`, `upload_expiry`.
+
+### idempotency_key
+
+Stored results for the `Idempotency-Key` header (api.md, Retries).
+
+| Field             | Type          | Notes                                         |
+|-------------------|---------------|-----------------------------------------------|
+| `user_id`         | FK User       | Keys are scoped to the caller. Unique with `key` |
+| `key`             | uuid          | Made by the client                            |
+| `request_sha256`  | text          | A different body with the same key is refused |
+| `response_status` | int, null     | Null while the first request is running       |
+| `response_headers`, `response_body` | jsonb, null | Replayed on a retry |
+| `expires_at`      | timestamptz   | 24 hours. Something must delete expired rows, and nothing is designed for that yet |
 
 ### AuditEvent (append-only)
 
