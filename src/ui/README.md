@@ -27,7 +27,7 @@ State lives in memory and resets on reload.
 | 04, 04a Publish a run | `/staff/courses`, `/staff/runs`, `/staff/runs/[id]`, `/staff/runs/[id]/revisions` |
 | 05 Certificate | `/runs/[id]/items/[item]`, `/me/enrolments/[id]`, `/verify` (future) |
 | 06 HEI verification (future) | `/me/profile` |
-| 07 Forum report | `/runs/[id]/forum`, `/staff/reports` |
+| 07 Forum report and grievance | `/runs/[id]/forum`, `/staff/reports` |
 | 08 Withdraw and erase | `/me/privacy` |
 | 09 Breach | `/admin/incidents`, `/admin/audit`, `/me/notices` |
 | 10 Screen reader | `/runs/[id]`, `/runs/[id]/items/[item]`, `/me/profile` |

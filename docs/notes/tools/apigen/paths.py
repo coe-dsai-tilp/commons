@@ -297,6 +297,14 @@ def build_paths():
        "Find one User by the whole email, ignoring case. Audited (`user.read`) and rate-limited. No match is `404`.",
        body=json_body(S("UserLookup"), {"email": ("By email", {"email": "asha@example.org"})}),
        responses={"200": ok(200, "The User found.", S("UserFound"), {"id": uid("user-found"), "name": "Asha Rao"})})
+    op("POST", "/users/lookup", "lookupUsers", "Users", "Names for several Users",
+       "`user.read`, or the caller can already see a grant naming the User",
+       "Names for the Users in `ids`, for lists such as grants and audit events. Returns only the Users the caller may see "
+       "and leaves the others out, so there is no `403` or `404` for one id. `name` is null before on-boarding and after erasure. "
+       "One AuditEvent `user.read` per call, with `object: null` and the ids returned in `detail`. Rate-limited.",
+       forb=False,
+       body=json_body(S("UserNamesQuery"), {"ids": ("Two Users", {"ids": [uid("user-found"), uid("user-other")]})}),
+       responses={"200": ok(200, "The names.", S("UserNames"), {"items": [{"id": uid("user-found"), "name": "Asha Rao"}]})})
     op("GET", "/users/{id}", "getUser", "Users", "Read another User",
        "`user.read`",
        "Read another User. Audited (`user.read`). `user.read` is held by `platform_admin`, `privacy_officer`, and `org_admin` for members of the Org. "
@@ -638,7 +646,7 @@ def build_paths():
        forb=False,
        responses={"200": ok(200, "The Job.", S("Job"), example_ref="Job")})
     qb_upload = dict(upload, id=uid("qb-upload"), run=None,
-                     course={"id": COURSE, "short": "intro-signals", "code": "a3f"},
+                     course={"id": COURSE, "short": "intro-signals", "code": "a3f", "title": "Introduction to Signals"},
                      size_bytes=1048576, parts_total=1, parts_received=[])
     op("POST", "/courses/{course}/question-bank/uploads", "createQuestionBankUpload", "Question banks",
        "Open a question bank upload", "`qb.write`",
@@ -658,7 +666,7 @@ def build_paths():
        idem="optional-key",
        body=json_body(S("QuestionBankVersionCreate"), {"version": ("A new version", {"upload_id": qb_upload["id"], "note": "Add week 3 questions"})}),
        responses={"202": ok(202, ACCEPTED, S("Job"),
-                            job("qb.build", run=None, course={"id": COURSE, "short": "intro-signals", "code": "a3f"}),
+                            job("qb.build", run=None, course={"id": COURSE, "short": "intro-signals", "code": "a3f", "title": "Introduction to Signals"}),
                             headers=["Location", "RetryAfter"])},
        extra=[(409, "upload-unusable"), (409, "upload-incomplete"), (409, "upload-closed")])
     op("GET", "/courses/{course}/question-bank", "getQuestionBank", "Question banks", "Read the question bank",

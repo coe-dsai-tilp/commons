@@ -3,7 +3,7 @@
   import Page from '#lib/components/Page.svelte';
   import Box from '#lib/components/Box.svelte';
   import Button from '#lib/components/Button.svelte';
-  import { courseOf, db, findRun, me, say, ui } from '#lib/stub/db.svelte.ts';
+  import { db, findRun, me, say, ui } from '#lib/stub/db.svelte.ts';
   import { items, now } from '#lib/stub/data.ts';
 
   // GET /enrolments/{id} is for the owner only.
@@ -28,7 +28,7 @@
   <Button onclick={() => list.forEach((i) => (db.progress[i.item_id] = 'done'))}>Prototype: finish all items</Button>
   <Box title="Certificate">
     {#if complete}
-      <p>{me()?.legal_name}, {courseOf(run).title}, {run.name}, issued {now}.</p>
+      <p>{me()?.legal_name}, {run.course.title}, {run.name}, issued {now}.</p>
       <p>Serial CMN-2026-000042</p>
       <Button onclick={() => say('A signed, short-lived download link would open here.')}>Download PDF</Button>
       <p class="text-sm"><a class="underline" href="/verify">Public verification (future)</a></p>

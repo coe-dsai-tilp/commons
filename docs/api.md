@@ -109,7 +109,7 @@ the earlier decisions: `user` in role-grant bodies, `upload_id` and
 A user reference carries only `{id}`, never a display name, because
 `legal_name` is personal data _(decided in review)_. Names of Users come from
 `POST /users/lookup` (section 5.1). `course.title` and `run.name` are not
-personal data _(decided 2026-12-11; `api.json` does not carry them yet)_.
+personal data _(decided 2026-12-11)_.
 
 ### Errors
 
@@ -652,7 +652,7 @@ is the Run without `certificate_rules`, `meta`, `approved_by` and
   "id": "…",
   "code": "0b2",
   "short": "a3f-0b2",
-  "course": {"id": "…", "short": "intro-signals", "code": "a3f"},
+  "course": {"id": "…", "short": "intro-signals", "code": "a3f", "title": "Introduction to Signals"},
   "org": {"id": "…", "name": "…"},
   "name": "Jan 2027 batch",
   "status": "enrolling",
@@ -762,7 +762,7 @@ Used by `…/files?path=` as JSON, and by the certificate download.
 {
   "id": "…",
   "user": {"id": "…"},
-  "run": {"id": "…", "short": "a3f-0b2"},
+  "run": {"id": "…", "short": "a3f-0b2", "name": "Jan 2027 batch"},
   "status": "enrolled",
   "enrolled_at": "2026-12-20T12:00:00+05:30",
   "joined_rev": 2,
@@ -798,7 +798,7 @@ Used by `…/files?path=` as JSON, and by the certificate download.
 ```json
 {
   "id": "…",
-  "run": {"id": "…", "short": "a3f-0b2"},
+  "run": {"id": "…", "short": "a3f-0b2", "name": "Jan 2027 batch"},
   "course": null,
   "size_bytes": 2013265920,
   "sha256": "9c1e5f…",
@@ -826,7 +826,7 @@ Used by `…/files?path=` as JSON, and by the certificate download.
 
 ```json
 {
-  "course": {"id": "…", "short": "intro-signals", "code": "a3f"},
+  "course": {"id": "…", "short": "intro-signals", "code": "a3f", "title": "Introduction to Signals"},
   "latest": { "...": "Question bank version, without question_ids" }
 }
 ```
@@ -836,7 +836,7 @@ Used by `…/files?path=` as JSON, and by the certificate download.
 ```json
 {
   "id": "…",
-  "course": {"id": "…", "short": "intro-signals", "code": "a3f"},
+  "course": {"id": "…", "short": "intro-signals", "code": "a3f", "title": "Introduction to Signals"},
   "version_no": 2,
   "note": "Add week 3 questions",
   "sha256": "77ab…",
@@ -861,7 +861,7 @@ returned.
   "id": "…",
   "kind": "revision.build",
   "status": "processing",
-  "run": {"id": "…", "short": "a3f-0b2"},
+  "run": {"id": "…", "short": "a3f-0b2", "name": "Jan 2027 batch"},
   "course": null,
   "created_by": {"id": "…"},
   "created_at": "…",
@@ -904,7 +904,7 @@ Jobs are polled at their `Location` (webhooks are future, section 6).
   "action": "revision.append",
   "object": {"type": "run", "id": "…"},
   "org": {"id": "…", "name": "…"},
-  "run": {"id": "…", "short": "a3f-0b2"},
+  "run": {"id": "…", "short": "a3f-0b2", "name": "Jan 2027 batch"},
   "client_ip": "203.0.113.7",
   "request_id": "01JF7X2Q9N3V8R6T4K5M0P1C2D",
   "detail": {"rev_no": 4}
@@ -919,7 +919,8 @@ Searches filter on `actor` (a User id).
 `enrolment`, `certificate` and `setting`. The object is the thing the action
 changes or reads. For example, `revision.append` has the Run, with `rev_no` in
 `detail`, and `qb.append` has the question bank. `audit.search` and
-`query.unbounded` have `object: null`, and `detail` holds the endpoint and the
+`query.unbounded` have `object: null` (as has the `user.read` of a lookup,
+section 5.1), and `detail` holds the endpoint and the
 filter. Their `org` and `run` are still set when the search is limited to one,
 so scoped auditors can see it. `object_id` is a UUID. For settings and roles,
 which the API addresses by key or name, it is the row's UUID and `detail`
@@ -937,7 +938,7 @@ used in the data model and the scenarios.
 | `user.identity_lock` | System, when the on-boarding window closes |
 | `user.identity_correct` | `POST /users/{id}/identity-correction` |
 | `user.suspend`, `user.unsuspend` | The admin actions |
-| `user.read` | `GET /users/{id}` by someone else |
+| `user.read` | `GET /users/{id}` by someone else, `POST /users/search`, `POST /users/lookup` |
 | `user.erasure_request` | `POST /users/me/erasure` |
 | `user.erasure_cancel` | `POST /users/me/erasure/cancel` |
 | `user.erase` | The `user.erasure` Job finishes |
@@ -1499,7 +1500,7 @@ Job or acts. "None" means neither.
 | `POST /users/me/erasure/cancel` | Cancel an erasure in the grace period. `200` User | Signed in | `Idempotency-Key` (optional) |
 | `GET /users/{id}` | Read another User. Audited | `user.read` | None |
 | `POST /users/search` | Find one User by exact email: `{email}`. `200` `{id, name}`, else `404`. Audited, rate-limited | `user.read` or a `role.grant:<role>` | None |
-| `POST /users/lookup` | Names for several Users: `{ids}`. Returns only those the caller may see. One AuditEvent per call. Not yet in `api.json` | `user.read`, or the caller can already see a grant naming the User | None |
+| `POST /users/lookup` | Names for several Users: `{ids}`. Returns only those the caller may see. One AuditEvent per call | `user.read`, or the caller can already see a grant naming the User | None |
 | `POST /users/{id}/suspend`, `/unsuspend` | With a reason. Audited. `suspend` needs `active`, `unsuspend` needs `suspended`; other states get `409 invalid-transition`. `200` User | `user.suspend` | `Idempotency-Key` (optional) |
 | `POST /users/{id}/identity-correction` | Change locked fields, with a reason. Audited. `200` User | `user.correct_identity` | `Idempotency-Key` (optional) |
 
@@ -1567,6 +1568,23 @@ review)_.
 
 `POST /users/search` matches the whole email, ignoring case _(assumed)_. `name`
 is the legal name, null before on-boarding. It is audited as `user.read`.
+
+`POST /users/lookup` takes 1 to 100 distinct ids _(assumed)_ and returns names
+for lists such as grants and audit events:
+
+```json
+{"ids": ["6f1c2b7e-4a9d-4c51-8e3f-1b2a3c4d5e6f"]}
+```
+
+```json
+{"items": [{"id": "6f1c2b7e-4a9d-4c51-8e3f-1b2a3c4d5e6f", "name": "Asha Rao"}]}
+```
+
+"May see" means the caller holds `user.read` over the User, or can read a grant
+that names them (section 5.2). Other and unknown ids are left out, so the call
+does not say which ids exist _(assumed)_. `name` is null before on-boarding and
+after erasure _(assumed)_. Each call writes one AuditEvent `user.read`, with
+`object: null` and the ids returned in `detail` _(assumed)_.
 
 `POST /users/{id}/suspend` is allowed only from `active`, and `/unsuspend` only from `suspended`. Other states get `409 invalid-transition`.
 
@@ -1905,7 +1923,10 @@ The Job's result carries the new `question_bank_id` and `version_no`
 ### 5.8 Forum
 
 Out of scope. The forum is a separate service with its own API, so this API
-has no forum endpoints _(decided in review)_. The two services share the User
+has no forum endpoints _(decided in review)_. That one service holds discussion
+posts, reports on posts, content problem reports and grievances _(decided
+2026-12-11; data model, forum_post)_. Security breach incidents are not in it:
+they are tracked in a private ticket tracker. The two services share the User
 identity (the same OIDC token) and the Run id. How the forum learns who may
 read or post in a Run (for example an enrolment check call) is left to its own
 design.
@@ -1931,10 +1952,11 @@ visible only to platform-scope `log_auditor`s. See section 7.
 - Guardian and HEI verification flows.
 - Grievances, which go to the forum service as private threads (section 5.8).
 - Privacy officer workflows (erasure processing, incident management) beyond
-  `POST /users/me/erasure`.
+  `POST /users/me/erasure`. Incidents are tracked in a private ticket tracker.
 - Webhooks and an event stream. Jobs are polled.
 - Reporting and analytics for authors and Orgs.
-- The forum, including posts, reports and moderation. A separate service.
+- The forum, including posts, reports, content problem reports and moderation.
+  A separate service.
 
 See [future.md](future.md).
 
@@ -2055,7 +2077,8 @@ proposed, for review.
     trigger are future work.
 29. **Run list for staff.** _Decided._ `GET /runs` serves authors, course
     moderators, org admins and platform admins.
-30. **Finding a User.** _Decided._ `POST /users/search` by exact email.
+30. **Finding a User.** _Decided._ `POST /users/search` by exact email. Names
+    for known ids come from `POST /users/lookup` _(decided 2026-12-11)_.
 31. **Role hierarchy.** _Decided._ `org_admin` includes `course_moderator`,
     which includes `author` (data model, Role). Forge access follows `run.write`
     at any scope. So org admins can write to every repository of their Org.

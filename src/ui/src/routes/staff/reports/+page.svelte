@@ -21,7 +21,7 @@
 
 <Page title="Reports" scenarios="07">
   <Guard need="report.handle">
-    <p class="text-sm">Forum service screen. Grievances are handled as forge issues, outside the platform.</p>
+    <p class="text-sm">Forum service screen: reports on posts only. Content problem reports go to authors and grievances to the Grievance Officer, as private threads. Those two staff screens are not prototyped.</p>
     {#each list as r (r.id)}
       <Box title="{r.reason}: {r.title}">
         <p>{r.body}</p>

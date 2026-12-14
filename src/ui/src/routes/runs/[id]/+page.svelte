@@ -4,7 +4,7 @@
   import Page from '#lib/components/Page.svelte';
   import Box from '#lib/components/Box.svelte';
   import Button from '#lib/components/Button.svelte';
-  import { courseOf, enrolmentFor, findRun, hidden, isEnrolled, isStaff, me, readable, say } from '#lib/stub/db.svelte.ts';
+  import { enrolmentFor, findRun, hidden, isEnrolled, isStaff, me, readable, say } from '#lib/stub/db.svelte.ts';
   import { items } from '#lib/stub/data.ts';
 
   const run = $derived(findRun(page.params.id ?? '') ?? error(404, 'No such run'));
@@ -12,7 +12,7 @@
   const modules = $derived([...new Set(all.map((i) => i.module))]);
 </script>
 
-<Page title="{courseOf(run).title}: {run.name}" scenarios="01, 10, 11, 12, 13">
+<Page title="{run.course.title}: {run.name}" scenarios="01, 10, 11, 12, 13">
   {#if hidden(run) && !isStaff()}
     <p>{run.status === 'suspended' ? 'This run is paused.' : '404 not found.'}</p>
   {:else}

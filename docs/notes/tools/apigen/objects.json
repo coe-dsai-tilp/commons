@@ -107,7 +107,8 @@
     "course": {
       "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
       "short": "intro-signals",
-      "code": "a3f"
+      "code": "a3f",
+      "title": "Introduction to Signals"
     },
     "org": {
       "id": "5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b",
@@ -155,7 +156,8 @@
         "course": {
           "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
           "short": "intro-signals",
-          "code": "a3f"
+          "code": "a3f",
+          "title": "Introduction to Signals"
         },
         "org": {
           "id": "5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b",
@@ -184,7 +186,8 @@
     "course": {
       "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
       "short": "intro-signals",
-      "code": "a3f"
+      "code": "a3f",
+      "title": "Introduction to Signals"
     },
     "version_no": 2,
     "note": "Add week 3 questions",
@@ -208,14 +211,16 @@
     "course": {
       "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
       "short": "intro-signals",
-      "code": "a3f"
+      "code": "a3f",
+      "title": "Introduction to Signals"
     },
     "latest": {
       "id": "6d285c05-d854-4110-b455-22892c92c569",
       "course": {
         "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
         "short": "intro-signals",
-        "code": "a3f"
+        "code": "a3f",
+        "title": "Introduction to Signals"
       },
       "version_no": 2,
       "note": "Add week 3 questions",
@@ -355,7 +360,8 @@
     },
     "run": {
       "id": "2e7b9c4d-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
-      "short": "a3f-0b2"
+      "short": "a3f-0b2",
+      "name": "Jan 2027 batch"
     },
     "status": "enrolled",
     "enrolled_at": "2026-12-20T12:00:00+05:30",
@@ -393,7 +399,8 @@
     "id": "7a3c1e5f-9b2d-4f6a-8c0e-2d4f6a8c0e1b",
     "run": {
       "id": "2e7b9c4d-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
-      "short": "a3f-0b2"
+      "short": "a3f-0b2",
+      "name": "Jan 2027 batch"
     },
     "course": null,
     "size_bytes": 2013265920,
@@ -421,7 +428,8 @@
     "status": "processing",
     "run": {
       "id": "2e7b9c4d-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
-      "short": "a3f-0b2"
+      "short": "a3f-0b2",
+      "name": "Jan 2027 batch"
     },
     "course": null,
     "created_by": {
@@ -452,7 +460,8 @@
     },
     "run": {
       "id": "2e7b9c4d-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
-      "short": "a3f-0b2"
+      "short": "a3f-0b2",
+      "name": "Jan 2027 batch"
     },
     "client_ip": "203.0.113.7",
     "request_id": "01JF7X2Q9N3V8R6T4K5M0P1C2D",

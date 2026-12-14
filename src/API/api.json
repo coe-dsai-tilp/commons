@@ -1084,6 +1084,111 @@
         "x-if-match": "none"
       }
     },
+    "/users/lookup": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/XRequestId"
+        }
+      ],
+      "post": {
+        "operationId": "lookupUsers",
+        "summary": "Names for several Users",
+        "description": "Names for the Users in `ids`, for lists such as grants and audit events. Returns only the Users the caller may see and leaves the others out, so there is no `403` or `404` for one id. `name` is null before on-boarding and after erasure. One AuditEvent `user.read` per call, with `object: null` and the ids returned in `detail`. Rate-limited.\n\n**Permission:** `user.read`, or the caller can already see a grant naming the User.",
+        "tags": [
+          "Users"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserNamesQuery"
+              },
+              "examples": {
+                "ids": {
+                  "summary": "Two Users",
+                  "dataValue": {
+                    "ids": [
+                      "66313611-8a10-4b23-a300-322d0f111e6b",
+                      "ff9c03fa-44cf-4eb4-bbea-afbdef466a7d"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The names.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserNames"
+                },
+                "examples": {
+                  "example": {
+                    "summary": "The names.",
+                    "dataValue": {
+                      "items": [
+                        {
+                          "id": "66313611-8a10-4b23-a300-322d0f111e6b",
+                          "name": "Asha Rao"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "Bad request. Problem types: `malformed-request`."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated",
+            "description": "Not signed in, or a sign-in is needed. Problem types: `unauthenticated`."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden",
+            "description": "Forbidden. Problem types: `user-suspended`, `onboarding-required`."
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound",
+            "description": "Not found. Problem types: `not-found`."
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone",
+            "description": "Gone. Problem types: `user-erased`."
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType",
+            "description": "Unsupported media type. Problem types: `unsupported-media-type`."
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableContent",
+            "description": "Unprocessable content. Problem types: `validation`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests",
+            "description": "Too many requests. Problem types: `rate-limited`."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError",
+            "description": "Internal error. Problem types: `internal`."
+          }
+        },
+        "x-permission": "user.read, or the caller can already see a grant naming the User",
+        "x-idempotency": "idempotent",
+        "x-if-match": "none"
+      }
+    },
     "/users/{id}": {
       "parameters": [
         {
@@ -3022,7 +3127,8 @@
                               "course": {
                                 "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
                                 "short": "intro-signals",
-                                "code": "a3f"
+                                "code": "a3f",
+                                "title": "Introduction to Signals"
                               },
                               "org": {
                                 "id": "5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b",
@@ -3281,7 +3387,8 @@
                               "course": {
                                 "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
                                 "short": "intro-signals",
-                                "code": "a3f"
+                                "code": "a3f",
+                                "title": "Introduction to Signals"
                               },
                               "org": {
                                 "id": "5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b",
@@ -3443,7 +3550,8 @@
                               "course": {
                                 "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
                                 "short": "intro-signals",
-                                "code": "a3f"
+                                "code": "a3f",
+                                "title": "Introduction to Signals"
                               },
                               "org": {
                                 "id": "5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b",
@@ -3672,7 +3780,8 @@
                           "course": {
                             "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
                             "short": "intro-signals",
-                            "code": "a3f"
+                            "code": "a3f",
+                            "title": "Introduction to Signals"
                           },
                           "org": {
                             "id": "5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b",
@@ -3803,7 +3912,8 @@
                           "course": {
                             "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
                             "short": "intro-signals",
-                            "code": "a3f"
+                            "code": "a3f",
+                            "title": "Introduction to Signals"
                           },
                           "org": {
                             "id": "5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b",
@@ -3951,7 +4061,8 @@
                       "course": {
                         "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
                         "short": "intro-signals",
-                        "code": "a3f"
+                        "code": "a3f",
+                        "title": "Introduction to Signals"
                       },
                       "org": {
                         "id": "5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b",
@@ -4168,7 +4279,8 @@
                           "course": {
                             "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
                             "short": "intro-signals",
-                            "code": "a3f"
+                            "code": "a3f",
+                            "title": "Introduction to Signals"
                           },
                           "org": {
                             "id": "5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b",
@@ -4375,7 +4487,8 @@
                       "course": {
                         "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
                         "short": "intro-signals",
-                        "code": "a3f"
+                        "code": "a3f",
+                        "title": "Introduction to Signals"
                       },
                       "org": {
                         "id": "5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b",
@@ -4510,7 +4623,8 @@
                       "course": {
                         "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
                         "short": "intro-signals",
-                        "code": "a3f"
+                        "code": "a3f",
+                        "title": "Introduction to Signals"
                       },
                       "org": {
                         "id": "5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b",
@@ -4633,7 +4747,8 @@
                       "course": {
                         "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
                         "short": "intro-signals",
-                        "code": "a3f"
+                        "code": "a3f",
+                        "title": "Introduction to Signals"
                       },
                       "org": {
                         "id": "5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b",
@@ -4774,7 +4889,8 @@
                       "course": {
                         "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
                         "short": "intro-signals",
-                        "code": "a3f"
+                        "code": "a3f",
+                        "title": "Introduction to Signals"
                       },
                       "org": {
                         "id": "5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b",
@@ -4901,7 +5017,8 @@
                       "course": {
                         "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
                         "short": "intro-signals",
-                        "code": "a3f"
+                        "code": "a3f",
+                        "title": "Introduction to Signals"
                       },
                       "org": {
                         "id": "5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b",
@@ -5042,7 +5159,8 @@
                       "course": {
                         "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
                         "short": "intro-signals",
-                        "code": "a3f"
+                        "code": "a3f",
+                        "title": "Introduction to Signals"
                       },
                       "org": {
                         "id": "5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b",
@@ -5193,7 +5311,8 @@
                       "course": {
                         "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
                         "short": "intro-signals",
-                        "code": "a3f"
+                        "code": "a3f",
+                        "title": "Introduction to Signals"
                       },
                       "org": {
                         "id": "5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b",
@@ -5340,7 +5459,8 @@
                       "id": "7a3c1e5f-9b2d-4f6a-8c0e-2d4f6a8c0e1b",
                       "run": {
                         "id": "2e7b9c4d-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
-                        "short": "a3f-0b2"
+                        "short": "a3f-0b2",
+                        "name": "Jan 2027 batch"
                       },
                       "course": null,
                       "size_bytes": 2013265920,
@@ -5673,7 +5793,8 @@
                       "id": "7a3c1e5f-9b2d-4f6a-8c0e-2d4f6a8c0e1b",
                       "run": {
                         "id": "2e7b9c4d-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
-                        "short": "a3f-0b2"
+                        "short": "a3f-0b2",
+                        "name": "Jan 2027 batch"
                       },
                       "course": null,
                       "size_bytes": 2013265920,
@@ -6122,7 +6243,8 @@
                       "status": "queued",
                       "run": {
                         "id": "2e7b9c4d-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
-                        "short": "a3f-0b2"
+                        "short": "a3f-0b2",
+                        "name": "Jan 2027 batch"
                       },
                       "course": null,
                       "created_by": {
@@ -6583,7 +6705,8 @@
                       "course": {
                         "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
                         "short": "intro-signals",
-                        "code": "a3f"
+                        "code": "a3f",
+                        "title": "Introduction to Signals"
                       },
                       "size_bytes": 1048576,
                       "sha256": "9c1e5f50a697c939a4f5e7a8707f52daa7475f97c007c6475d6c93cdc587d9ea",
@@ -6724,7 +6847,8 @@
                       "course": {
                         "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
                         "short": "intro-signals",
-                        "code": "a3f"
+                        "code": "a3f",
+                        "title": "Introduction to Signals"
                       },
                       "created_by": {
                         "id": "6f1c2b7e-4a9d-4c51-8e3f-1b2a3c4d5e6f"
@@ -6825,7 +6949,8 @@
                           "course": {
                             "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
                             "short": "intro-signals",
-                            "code": "a3f"
+                            "code": "a3f",
+                            "title": "Introduction to Signals"
                           },
                           "version_no": 2,
                           "note": "Add week 3 questions",
@@ -6923,14 +7048,16 @@
                       "course": {
                         "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
                         "short": "intro-signals",
-                        "code": "a3f"
+                        "code": "a3f",
+                        "title": "Introduction to Signals"
                       },
                       "latest": {
                         "id": "6d285c05-d854-4110-b455-22892c92c569",
                         "course": {
                           "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
                           "short": "intro-signals",
-                          "code": "a3f"
+                          "code": "a3f",
+                          "title": "Introduction to Signals"
                         },
                         "version_no": 2,
                         "note": "Add week 3 questions",
@@ -7385,7 +7512,8 @@
                       },
                       "run": {
                         "id": "2e7b9c4d-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
-                        "short": "a3f-0b2"
+                        "short": "a3f-0b2",
+                        "name": "Jan 2027 batch"
                       },
                       "status": "enrolled",
                       "enrolled_at": "2026-12-20T12:00:00+05:30",
@@ -7515,7 +7643,8 @@
                           },
                           "run": {
                             "id": "2e7b9c4d-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
-                            "short": "a3f-0b2"
+                            "short": "a3f-0b2",
+                            "name": "Jan 2027 batch"
                           },
                           "status": "enrolled",
                           "enrolled_at": "2026-12-20T12:00:00+05:30",
@@ -7682,7 +7811,8 @@
                       },
                       "run": {
                         "id": "2e7b9c4d-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
-                        "short": "a3f-0b2"
+                        "short": "a3f-0b2",
+                        "name": "Jan 2027 batch"
                       },
                       "status": "withdrawn",
                       "enrolled_at": "2026-12-20T12:00:00+05:30",
@@ -8347,7 +8477,8 @@
                           },
                           "run": {
                             "id": "2e7b9c4d-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
-                            "short": "a3f-0b2"
+                            "short": "a3f-0b2",
+                            "name": "Jan 2027 batch"
                           },
                           "client_ip": "203.0.113.7",
                           "request_id": "01JF7X2Q9N3V8R6T4K5M0P1C2D",
@@ -8476,7 +8607,8 @@
                           },
                           "run": {
                             "id": "2e7b9c4d-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
-                            "short": "a3f-0b2"
+                            "short": "a3f-0b2",
+                            "name": "Jan 2027 batch"
                           },
                           "client_ip": "203.0.113.7",
                           "request_id": "01JF7X2Q9N3V8R6T4K5M0P1C2D",
@@ -9100,7 +9232,8 @@
         "required": [
           "id",
           "short",
-          "code"
+          "code",
+          "title"
         ],
         "properties": {
           "id": {
@@ -9111,6 +9244,9 @@
           },
           "code": {
             "$ref": "#/components/schemas/HexCode"
+          },
+          "title": {
+            "type": "string"
           }
         }
       },
@@ -9119,7 +9255,8 @@
         "description": "A reference to a Run.",
         "required": [
           "id",
-          "short"
+          "short",
+          "name"
         ],
         "properties": {
           "id": {
@@ -9127,6 +9264,9 @@
           },
           "short": {
             "$ref": "#/components/schemas/RunShort"
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
@@ -9517,6 +9657,40 @@
               "null"
             ],
             "description": "Legal name. Null before on-boarding."
+          }
+        }
+      },
+      "UserNamesQuery": {
+        "type": "object",
+        "description": "Users to name.",
+        "required": [
+          "ids"
+        ],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Uuid"
+            },
+            "minItems": 1,
+            "maxItems": 100,
+            "uniqueItems": true,
+            "description": "The Users to name. At most 100 (assumed)."
+          }
+        }
+      },
+      "UserNames": {
+        "type": "object",
+        "description": "Names for the Users the caller may see. Other and unknown ids are left out.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserFound"
+            }
           }
         }
       },
@@ -11737,7 +11911,7 @@
                 "type": "null"
               }
             ],
-            "description": "The object of the action. Null for `audit.search` and `query.unbounded`, whose `detail` holds the endpoint and the filter."
+            "description": "The object of the action. Null for `audit.search` and `query.unbounded`, whose `detail` holds the endpoint and the filter, and for the `user.read` of `POST /users/lookup`, whose `detail` holds the ids returned."
           },
           "org": {
             "anyOf": [
@@ -13965,7 +14139,8 @@
           "course": {
             "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
             "short": "intro-signals",
-            "code": "a3f"
+            "code": "a3f",
+            "title": "Introduction to Signals"
           },
           "org": {
             "id": "5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b",
@@ -14016,7 +14191,8 @@
               "course": {
                 "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
                 "short": "intro-signals",
-                "code": "a3f"
+                "code": "a3f",
+                "title": "Introduction to Signals"
               },
               "org": {
                 "id": "5b0e8f3a-2c1d-4e5f-8a9b-0c1d2e3f4a5b",
@@ -14048,7 +14224,8 @@
           "course": {
             "id": "9d2f6a1c-3b4e-4f5a-8b6c-7d8e9f0a1b2c",
             "short": "intro-signals",
-            "code": "a3f"
+            "code": "a3f",
+            "title": "Introduction to Signals"
           },
           "version_no": 2,
           "note": "Add week 3 questions",
@@ -14169,7 +14346,8 @@
           },
           "run": {
             "id": "2e7b9c4d-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
-            "short": "a3f-0b2"
+            "short": "a3f-0b2",
+            "name": "Jan 2027 batch"
           },
           "status": "enrolled",
           "enrolled_at": "2026-12-20T12:00:00+05:30",
@@ -14216,7 +14394,8 @@
           "id": "7a3c1e5f-9b2d-4f6a-8c0e-2d4f6a8c0e1b",
           "run": {
             "id": "2e7b9c4d-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
-            "short": "a3f-0b2"
+            "short": "a3f-0b2",
+            "name": "Jan 2027 batch"
           },
           "course": null,
           "size_bytes": 2013265920,
@@ -14247,7 +14426,8 @@
           "status": "processing",
           "run": {
             "id": "2e7b9c4d-5f6a-4b8c-9d0e-1f2a3b4c5d6e",
-            "short": "a3f-0b2"
+            "short": "a3f-0b2",
+            "name": "Jan 2027 batch"
           },
           "course": null,
           "created_by": {

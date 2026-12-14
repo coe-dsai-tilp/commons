@@ -54,7 +54,10 @@ The UI is a concept proof for aligning all teams.
   location is not yet decided.
 - **Gap 2:** `RunRef` gains `name` and `CourseRef` gains `title`. `UserRef`
   stays id only, with names from `POST /users/lookup`
-  ([api.md](../api.md)). `api.json`, the types and the stub are not yet updated.
+  ([api.md](../api.md)). The types, stub and screens
+  follow `api.json`.
 - **Gap 3:** one forum service holds posts, post reports, content problem
   reports and grievances. Breach incidents stay out
-  ([data-model.md](../data-model.md), forum_post).
+  ([data-model.md](../data-model.md), forum_post). The prototype adds private
+  threads for grievances and content problem reports. The authors' and
+  Grievance Officer's screens are not built.

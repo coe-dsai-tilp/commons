@@ -10,6 +10,8 @@ export const db = $state({
   courses: clone(d.courses),
   users: clone(d.users),
   enrolments: clone(d.enrolments),
+  grants: clone(d.grants),
+  threads: clone(d.threads),
   progress: { 'a3f-0b4-01': 'done', 'a3f-0b4-02': 'in_progress' } as Record<string, string>
 });
 
@@ -40,6 +42,26 @@ export const findRun = (id: string) => db.runs.find((r) => r.id === id);
 export const enrolmentFor = (runId: string) => db.enrolments.find((e) => e.user.id === ui.persona && e.run.id === runId);
 export const isEnrolled = (runId: string) => ['enrolled', 'completed'].includes(enrolmentFor(runId)?.status ?? '');
 
+// POST /users/lookup. Unseen or unknown ids are left out. The caller sees a
+// user with user.read, or through a grant it can read (stub: any grant).
+export function lookupUsers(ids: string[]): { items: { id: string; name: string | null }[] } {
+  const seen = (id: string) => can('user.read') || (can('role.read') && db.grants.some((g) => g.user.id === id));
+  return {
+    items: [...new Set(ids)].flatMap((id) => {
+      const u = db.users[id];
+      return u && seen(id) ? [{ id, name: u.onboarding.finished ? u.legal_name : null }] : [];
+    })
+  };
+}
+export const names = (ids: string[]) => new Map(lookupUsers(ids).items.map((u) => [u.id, u.name]));
+
+// Forum service: open a private thread.
+export function openThread(type: d.Thread['type'], title: string) {
+  if (!me()) return say('401 unauthenticated. Sign in first.');
+  db.threads.push({ id: `t${db.threads.length + 1}`, type, by: ui.persona, title, status: 'open' });
+  say(type === 'grievance' ? 'Grievance filed. Only you and the Grievance Officer see it.' : 'Reported. Only you and the authors of this run see it.');
+}
+
 // Flow 3: may this persona read this item?
 export function readable(run: Run, item: d.Item): { ok: boolean; why: string } {
   if (isEnrolled(run.id) || isStaff()) {
@@ -66,7 +88,7 @@ export function enrol(run: Run): boolean {
   const old = enrolmentFor(run.id);
   if (old) old.status = 'enrolled';
   else
-    db.enrolments.push({ id: `enr-${db.enrolments.length + 1}`, user: { id: u.id }, run: { id: run.id, short: run.short }, status: 'enrolled', enrolled_at: d.now, joined_rev: run.current_rev ?? 1, source: 'self', progress_summary: { done: 0, in_progress: 0, total: 4 }, created_at: d.now, updated_at: d.now } as Enrolment);
+    db.enrolments.push({ id: `enr-${db.enrolments.length + 1}`, user: { id: u.id }, run: { id: run.id, short: run.short, name: run.name }, status: 'enrolled', enrolled_at: d.now, joined_rev: run.current_rev ?? 1, source: 'self', progress_summary: { done: 0, in_progress: 0, total: 4 }, created_at: d.now, updated_at: d.now } as Enrolment);
   say('201 enrolled.');
   return true;
 }

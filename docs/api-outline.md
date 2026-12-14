@@ -110,6 +110,10 @@ Two paths, as in the architecture:
 
 ### Forum
 
+A separate service, shown here as its intended shape. It also holds content
+problem reports and grievances; breach incidents stay out (data model,
+forum_post).
+
 | Call | Purpose | Permission |
 |------|---------|------------|
 | `GET /runs/{id}/posts`, `POST /runs/{id}/posts` | Read, write | `content.read`, `post.create` |

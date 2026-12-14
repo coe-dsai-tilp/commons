@@ -10,7 +10,7 @@ export const runShort = (code: string, rrr: string) => `${code}-${rrr}`;
 function run(over: Partial<Run> & Pick<Run, 'id' | 'code' | 'name' | 'status' | 'access_mode'>): Run {
   return {
     short: `a3f-${over.code}`,
-    course: { id: 'course-1', code: 'a3f', short: 'data-literacy' },
+    course: { id: 'course-1', code: 'a3f', short: 'data-literacy', title: 'Data literacy' },
     org,
     starts_at: '2027-01-05T09:00:00+05:30',
     ends_at: '2027-04-30T18:00:00+05:30',
@@ -81,5 +81,17 @@ export const users: Record<string, User> = {
 export const personas = ['visitor', ...Object.keys(users)];
 
 export const enrolments: Enrolment[] = [
-  { id: 'enr-1', user: { id: 'learner' }, run: { id: 'run-t3', short: 'a3f-0b4' }, status: 'enrolled', enrolled_at: now, joined_rev: 1, source: 'self', progress_summary: { done: 1, in_progress: 1, total: 4 }, ...stamp }
+  { id: 'enr-1', user: { id: 'learner' }, run: { id: 'run-t3', short: 'a3f-0b4', name: 'T3: self-paced' }, status: 'enrolled', enrolled_at: now, joined_rev: 1, source: 'self', progress_summary: { done: 1, in_progress: 1, total: 4 }, ...stamp }
 ];
+
+// Role grants carry a UserRef: an id and no name.
+export interface Grant { id: string; user: { id: string }; role: string; scope: string; valid_from: string; valid_to: string | null }
+const from = '2026-11-01T09:00:00+05:30';
+export const grants: Grant[] = [
+  { id: 'g1', user: { id: 'author' }, role: 'author', scope: 'course a3f', valid_from: from, valid_to: null },
+  { id: 'g2', user: { id: 'learner' }, role: 'learner', scope: 'run a3f-0b4', valid_from: from, valid_to: null }
+];
+
+// Forum service: private threads (content problem reports and grievances). Not in api.json.
+export interface Thread { id: string; type: 'content_report' | 'grievance'; by: string; title: string; status: 'open' | 'closed' }
+export const threads: Thread[] = [];

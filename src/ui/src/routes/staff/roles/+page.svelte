@@ -6,11 +6,11 @@
   import Select from '#lib/components/Select.svelte';
   import Table from '#lib/components/Table.svelte';
   import Guard from '#lib/components/Guard.svelte';
-  import { can, db, say } from '#lib/stub/db.svelte.ts';
+  import { can, db, names, say } from '#lib/stub/db.svelte.ts';
   import { now } from '#lib/stub/data.ts';
-  import { grants as seed } from './stub.ts';
 
-  let grants = $state(structuredClone(seed));
+  const grants = $derived(db.grants);
+  const who = $derived(names(grants.map((g) => g.user.id)));
   let email = $state('');
   let found = $state<{ id: string; name: string | null }>();
   let role = $state('author');
@@ -27,7 +27,7 @@
   function grant() {
     if (!found) return say('Find a user first.');
     if (!can(`role.grant:${role}`)) return say(`403 forbidden: you lack role.grant:${role}.`);
-    grants.push({ id: `g${grants.length + 1}`, who: found.name ?? found.id, role, scope, valid_from: now, valid_to: null });
+    grants.push({ id: `g${grants.length + 1}`, user: { id: found.id }, role, scope, valid_from: now, valid_to: null });
     say('201 granted.');
   }
   // POST /role-grants/{id}/end
@@ -56,7 +56,7 @@
     <Table caption="Grants" head={['User', 'Role', 'Scope', 'From', 'Until']}>
       {#each grants as g (g.id)}
         <tr>
-          <td>{g.who}</td><td>{g.role}</td><td>{g.scope}</td><td>{g.valid_from}</td>
+          <td>{who.get(g.user.id) ?? g.user.id}</td><td>{g.role}</td><td>{g.scope}</td><td>{g.valid_from}</td>
           <td>{#if g.valid_to}{g.valid_to}{:else}<Button onclick={() => end(g.id)}>End</Button>{/if}</td>
         </tr>
       {/each}

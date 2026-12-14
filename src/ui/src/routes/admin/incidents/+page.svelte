@@ -10,7 +10,7 @@
 
 <Page title="Breach incident" scenarios="09">
   {#if me() && ['privacy_officer', 'platform_admin'].includes(me()?.id ?? '')}
-    <p class="text-sm">Not modelled in the API yet. A checklist only.</p>
+    <p class="text-sm">Not modelled in the API yet. A checklist only. The incident record lives in a private ticket tracker, not in the forum service.</p>
     <Box title="Runbook">
       {#each steps as s, i (s)}<Check label={s} bind:checked={done[i]} />{/each}
     </Box>

@@ -247,9 +247,9 @@ def build_schemas():
     s["UserRef"] = obj(["id"], {"id": S("Uuid")},
                        "A reference to a User. Carries only the id, never a display name, because `legal_name` is personal data.")
     s["OrgRef"] = obj(["id", "name"], {"id": S("Uuid"), "name": {"type": "string"}}, "A reference to an Org.")
-    s["CourseRef"] = obj(["id", "short", "code"], {"id": S("Uuid"), "short": S("Slug"), "code": S("HexCode")},
+    s["CourseRef"] = obj(["id", "short", "code", "title"], {"id": S("Uuid"), "short": S("Slug"), "code": S("HexCode"), "title": {"type": "string"}},
                          "A reference to a Course. `short` is its `slug`.")
-    s["RunRef"] = obj(["id", "short"], {"id": S("Uuid"), "short": S("RunShort")}, "A reference to a Run.")
+    s["RunRef"] = obj(["id", "short", "name"], {"id": S("Uuid"), "short": S("RunShort"), "name": {"type": "string"}}, "A reference to a Run.")
     s["JobRef"] = obj(["id", "href"], {
         "id": S("Uuid"),
         "href": {"type": "string", "format": "uri-reference", "pattern": "^/api/v1/jobs/",
@@ -312,6 +312,10 @@ def build_schemas():
     # Users, notices and consents ------------------------------------------------------
     s["UserLookup"] = obj(["email"], {"email": {"type": "string", "format": "email"}}, "Exact email to find.")
     s["UserFound"] = obj(["id", "name"], {"id": S("Uuid"), "name": {"type": ["string", "null"], "description": "Legal name. Null before on-boarding."}}, "The User found.")
+    s["UserNamesQuery"] = obj(["ids"], {"ids": {"type": "array", "items": S("Uuid"), "minItems": 1, "maxItems": 100, "uniqueItems": True,
+                                               "description": "The Users to name. At most 100 (assumed)."}}, "Users to name.")
+    s["UserNames"] = obj(["items"], {"items": {"type": "array", "items": S("UserFound")}},
+                         "Names for the Users the caller may see. Other and unknown ids are left out.")
     s["ConsentNotice"] = obj(["purpose", "required", "language", "notice_version", "notice_sha256"], {
         "language": {"type": "string", "description": "BCP 47 tag. Each notice is offered in English and at least one Indian language."},
         "purpose": S("ConsentPurpose"),
@@ -712,7 +716,7 @@ def build_schemas():
         "occurred_at": S("Timestamp"),
         "actor": {"anyOf": [S("UserRef"), {"type": "null"}], "description": "Null for system events."},
         "action": S("AuditAction"),
-        "object": {"anyOf": [S("AuditObject"), {"type": "null"}], "description": "The object of the action. Null for `audit.search` and `query.unbounded`, whose `detail` holds the endpoint and the filter."},
+        "object": {"anyOf": [S("AuditObject"), {"type": "null"}], "description": "The object of the action. Null for `audit.search` and `query.unbounded`, whose `detail` holds the endpoint and the filter, and for the `user.read` of `POST /users/lookup`, whose `detail` holds the ids returned."},
         "org": {"anyOf": [S("OrgRef"), {"type": "null"}], "description": "Set at write time from the target, never updated. Null for platform-level events. For `audit.search` and `query.unbounded`, set when the search is limited to one Org."},
         "run": {"anyOf": [S("RunRef"), {"type": "null"}], "description": "Set at write time from the target, never updated. Null when there is no Run. For `audit.search` and `query.unbounded`, set when the search is limited to one Run."},
         "client_ip": {"type": ["string", "null"], "description": "Real client IP (IPv4 or IPv6) from the trusted edge header. Null for system events (assumed)."},
