@@ -7,6 +7,11 @@ draft is agreed, it becomes an OpenAPI file. Built on
 marked _(assumed)_ are my assumptions and need confirmation. The points to
 review are collected in section 7.
 
+**Still open (2026-12-16):** [legal check](../HANDOVER.md) that telling a
+guardian suffices; guardian [message timing](#flow-4-enrol-and-withdraw); note
+[audience, creation and oversight](data-model.md#role); whether
+[discussion posts](forum/data-model.md) share the edit window.
+
 Contents:
 
 1. Conventions
@@ -106,8 +111,8 @@ reference is a scalar (a UUID or a short form). Its field name is kept from
 the earlier decisions: `user` in role-grant bodies, `upload_id` and
 `question_bank_id` in revision and bank bodies.
 
-A user reference carries only `{id}`, never a display name, because
-`legal_name` is personal data _(decided in review)_. Names of Users come from
+A user reference carries only `{id}`, never a name, because names are personal
+data _(decided in review)_. Names of Users come from
 `POST /users/lookup` (section 5.1). `course.title` and `run.name` are not
 personal data _(decided 2026-12-11)_.
 
@@ -155,7 +160,6 @@ the `request_id`.
 | `enrolment-closed` | 409 | Outside the enrolment window |
 | `run-full` | 409 | The Run has reached `capacity` |
 | `already-enrolled` | 409 | An active Enrolment exists |
-| `minor-enrolment-blocked` | 403 | The User is a minor (`is_minor`). Minors cannot enrol until the guardian model exists (decision 14) |
 | `enrolment-required` | 403 | The item needs `content.read_enrolled` (an enrolment) |
 | `sign-in-required` | 401 | The item is readable once signed in (for example audience `run_auditor`) |
 | `not-yet-available` | 403 | The item's `starts_at` has not passed. Carries `available_from` |
@@ -387,11 +391,13 @@ GET /api/v1/courses/intro-signals/runs?limit=20&cursor=eyJrIjoiLi4uIn0
   3. Refuses a `suspended` or `erasure_pending` User with
      `403 user-suspended`, except on their privacy calls _(decided in
      review)_: `GET /users/me`, their notices and marking them read, their
-     consents (list and add), erasure and its cancel, and `GET /jobs/{id}` for
-     their erasure Job. An `erased`
+     consents (list and add), the erasure request, and `GET /jobs/{id}` for
+     their erasure Job. A `suspended` User may also file and follow their own
+     grievances in the forum _(decided 2026-12-17)_. An `erased`
      User gets `410 user-erased` on every call, including their own
      `GET /users/me`. Users are never deleted from the database, for security:
-     a later audit may show malicious behaviour. Erasure scrubs the personal
+     a later audit may show malicious behaviour. A copy of the personal data is
+     kept in an archive (data model, `pii_archive`). Erasure scrubs the personal
      fields, and the row stays, with its `oidc_subject`. So the token still
      resolves to it, and a new sign-in does not make a new User _(decided in
      review)_.
@@ -458,6 +464,7 @@ settings are addressed by `name` and `key`.
 {
   "id": "6f1c…",
   "legal_name": "Asha Rao",
+  "display_name": "Amazing Asha",
   "date_of_birth": "2004-05-17",
   "is_minor": false,
   "email": "asha@example.ac.in",
@@ -522,10 +529,50 @@ settings are addressed by `name` and `key`.
 
 `kind` is `consent` (a notice changed and needs consent again), `run` (a Run
 the User is enrolled in changed, for example it was paused), `account` (the
-User's account changed, for example an identity correction or a suspension)
-or `incident` (a breach notice, scenario 09) _(assumed)_. Notices are stored
+User's account changed, for example an identity correction or a suspension),
+`incident` (a breach notice, scenario 09) or `forum` (an event in the forum service, sent by it through the internal API) _(assumed)_. Notices are stored
 in a `notice` table (data model) _(assumed)_. They are made by the system;
 there is no API to create one.
+
+**Producers** _(decided 2026-12-16)_:
+
+| Event | `kind` | Recipients |
+|-------|--------|------------|
+| Run suspend or restore | `run` | Its enrolled learners |
+| Run rejected (below) | `run` | Holders of `author` on the Run |
+| Change of `consent_notices` | `consent` | Every User |
+| User suspend or unsuspend | `account` | That User |
+| Identity correction | `account` | That User |
+| A failed Job (below) | `incident` | Its starter, or the admins |
+| A forum event, through `POST /internal/notices` | `forum` | The User concerned |
+
+A Notice for one User is written by the call that causes it. For many
+recipients, the call queues a `notice.fanout` Job and a worker writes the
+Notices _(the split by one or many is assumed)_. The caller's response does not
+carry this Job _(assumed)_.
+
+**Rejection** _(decided 2026-12-17)_:
+
+1. Each author of the Run gets a Notice with the reason.
+2. A Job has the forum create one `staff_note` thread, from the User who
+   rejected to the authors ([api-internal.md](api-internal.md) section 5). It
+   retries until the forum answers _(assumed)_.
+3. The Notice links to the thread (`link`), and the authors' answers are
+   replies.
+
+The Notice holds the reason itself, so it can be read when the forum is down
+_(assumed)_. Each rejection starts a new thread _(assumed)_.
+
+**Failed Jobs** _(decided 2026-12-17)_. A failed Job rolls back what it did,
+and leaves an AuditEvent `job.fail` with a failure trace _(the action name is
+assumed)_. There is no retry call and no Job list.
+
+- Where the person who started it can do it again, their Notice says to try
+  again. They may also open a note.
+- Where they cannot (`run.purge`, `run.rebuild_public` after access was
+  narrowed, `repo.create`, `user.erasure`, system Jobs), an admin resolves it
+  by hand, following [sop-failed-jobs.md](sop-failed-jobs.md). The Notice goes to the `org_admin`s of the Org, or to the
+  `platform_admin`s when there is no Org _(assumed)_.
 
 **Consent purpose.** `purpose` is one of `platform_use` (required to finish
 on-boarding) and `marketing` _(assumed)_. New purposes are added as enum
@@ -643,7 +690,7 @@ Returned with an `ETag`. `value` is any JSON value, validated per key.
 
 The Course's short form is its `slug`. Returned with an `ETag`. A Run summary
 is the Run without `certificate_rules`, `meta`, `approved_by` and
-`approved_at`.
+`approved_at`. It does carry `meta.language`, as the Run does.
 
 **Run**
 
@@ -677,7 +724,8 @@ is the Run without `certificate_rules`, `meta`, `approved_by` and
 `current_rev` is `null` for a `draft` with no revision yet. Dates may be
 `null` while the Run is `draft`. `certificate_rules`, `meta`, `approved_by` and
 `approved_at` are shown only to callers with `run.write` or `run.approve`
-_(assumed)_. `repo_ssh_url` is read-only and shown only to callers with
+_(assumed)_. One key is for everyone who can see the Run: `meta.language`, a
+BCP 47 tag such as `en-IN` _(assumed)_. Others get `meta` with that key only. `repo_ssh_url` is read-only and shown only to callers with
 `run.write` _(assumed)_. It is not stored: it is the platform setting
 `repo_ssh_url_base`, then `/<org_id>-<ccc>/<rrr>.git`. The repository exists
 once the `repo.create` Job succeeds. Returned with an `ETag`. When an action also started a Job, the
@@ -886,6 +934,7 @@ Jobs are polled at their `Location` (webhooks are future, section 6).
 | `revision.build` | `POST /runs/{run}/revisions` (`bundle`, `forge`) | `{"rev_no": 4}` |
 | `repo.create` | `POST /courses/{course}/runs` (the `201` carries `job`) | none _(assumed)_ |
 | `repo.sync_access` | Grant, Run status or User status changes (see Forge) | none _(assumed)_ |
+| `notice.fanout` | Run suspend or restore, a change of `consent_notices` | none _(assumed)_ |
 | `qb.build` | `POST /courses/{course}/question-bank/versions` | `{"question_bank_id": "…", "version_no": 2}` |
 | `run.purge` | `POST /runs/{run}/suspend` | `{"purged": true}` |
 | `run.rebuild_public` | `POST /runs/{run}/restore`, any change of access (narrowing or widening), a new revision of a public Run | `{"rev_no": 4}` |
@@ -940,7 +989,7 @@ used in the data model and the scenarios.
 | `user.suspend`, `user.unsuspend` | The admin actions |
 | `user.read` | `GET /users/{id}` by someone else, `POST /users/search`, `POST /users/lookup` |
 | `user.erasure_request` | `POST /users/me/erasure` |
-| `user.erasure_cancel` | `POST /users/me/erasure/cancel` |
+| `user.erasure_cancel` | An operator, by [sop-erasure-cancel.md](sop-erasure-cancel.md) |
 | `user.erase` | The `user.erasure` Job finishes |
 | `query.unbounded` | A call used the exemption from the page and depth limits. `detail` holds the endpoint and the filter |
 | `consent.grant`, `consent.withdraw` | A consent row is appended |
@@ -957,6 +1006,7 @@ used in the data model and the scenarios.
 | `revision.append` | A revision is appended |
 | `qb.append` | A question bank version is appended |
 | `enrolment.create`, `enrolment.reactivate`, `enrolment.withdraw`, `enrolment.remove` | Flow 4 |
+| `enrolment.complete`, `enrolment.certify` | Section 5.7 _(assumed)_ |
 | `certificate.issue` | The `certificate.issue` Job issues one |
 | `setting.update` | `PUT /settings/{key}` |
 | `audit.search` | An audit search or list |
@@ -997,7 +1047,8 @@ sequenceDiagram
 1. The User is created on the first authenticated call (just-in-time), not
    at the provider. `onboarding_ends_at` is `now()` plus the on-boarding
    window. The window length is a platform setting `onboarding_window` in the
-   data model, for example `P7D`.
+   data model, for example `P7D`. `display_name` is filled at this step (data model,
+   User, note 5).
 2. The `run_auditor` grant at platform scope is created in the same
    transaction. Its `granted_by` is `null`, because the system grants it.
 3. `GET /users/me` returns, in `onboarding.consent_notices`, the notice the
@@ -1016,9 +1067,10 @@ sequenceDiagram
    plus `onboarding_window`. After the window, a system job sets `identity_locked_at`, and
    any identity change returns `409 identity-locked`. Only the audited admin
    path (`POST /users/{id}/identity-correction`) can change it then.
-6. A minor's on-boarding needs a guardian. The guardian model is future, so
-   for now a minor finishes on-boarding but cannot enrol (decision 14, flow
-   4). Minor management is future work ([future.md](future.md)).
+6. A minor's on-boarding also takes `guardian_email`, else `422
+   validation`. A minor may enrol, and the guardian is told (flow 4). The
+   guardian model, with its own login and consent, is future work
+   ([future.md](future.md)).
 
 ### Flow 2. Revision upload
 
@@ -1330,8 +1382,8 @@ Notes:
 - `ends_at` of an item does not stop reading. It will bound attempts and
   progress when quizzes come in _(assumed)_.
 - The access mode stays in force after `closed` and `archived`.
-- A `learner` grant is active while the Enrolment is `enrolled` or
-  `completed`. Withdrawal ends it (flow 4).
+- A `learner` grant is active while the Enrolment is `enrolled`,
+  `completed` or `certified`. Withdrawal ends it (flow 4).
 
 **Public items through the API.** For an item the table resolves as Public,
 `GET /runs/{run}/items/{item_id}` returns `200` with the Item read JSON,
@@ -1372,7 +1424,8 @@ never from the API's origin. No S3 URL ever reaches the client.
    Cloudflare rate-limits `/g/start`.
 
 The internal auth endpoint (for example `GET /internal/gated-auth`) is on the
-private network only and is not part of the public OpenAPI file. A client that
+private network only and is not part of the public OpenAPI file. It is listed
+in [api-internal.md](api-internal.md). A client that
 is not a browser may send `Authorization: Bearer` to the content host instead
 of the cookie _(assumed)_; the same auth subrequest applies.
 
@@ -1408,22 +1461,20 @@ Files under a `rev_no` are immutable and cached long.
 In one transaction the API:
 
 1. Checks the User is active and on-boarding is finished.
-2. Refuses a minor (`is_minor`) with `403 minor-enrolment-blocked`. Minors
-   cannot enrol until the guardian model exists (decision 14).
-3. Checks the Run is visible, and `enrol_opens_at <= now() < enrol_closes_at`.
+2. Checks the Run is visible, and `enrol_opens_at <= now() < enrol_closes_at`.
    The status may be `scheduled`, `enrolling` or `running`: the window
    decides, not the status (decided, section 7 item 11). Else
    `409 enrolment-closed`.
-4. Checks `capacity`, if set, against active Enrolments. Else `409 run-full`.
-5. Checks there is no active Enrolment. Else `409 already-enrolled`.
-6. Creates the Enrolment (`status` `enrolled`, `source` `self`, `joined_rev`
+3. Checks `capacity`, if set, against active Enrolments. Else `409 run-full`.
+4. Checks there is no active Enrolment. Else `409 already-enrolled`.
+5. Creates the Enrolment (`status` `enrolled`, `source` `self`, `joined_rev`
    = `current_rev`), or reactivates a `withdrawn` or `removed` one, because
    `(user_id, run_id)` is unique. Reactivation keeps the row and its
    progress, and sets `status` `enrolled`, `enrolled_at` now, `joined_rev`
    the current revision and `source` `self` _(assumed)_.
-7. Creates the `learner` grant at Run scope, `granted_by` the User
+6. Creates the `learner` grant at Run scope, `granted_by` the User
    themselves _(assumed)_.
-8. Writes AuditEvents `enrolment.create` (or `enrolment.reactivate`) and
+7. Writes AuditEvents `enrolment.create` (or `enrolment.reactivate`) and
    `role.grant`.
 
 Returns `201` with the Enrolment for a first enrolment (`Location`
@@ -1434,10 +1485,13 @@ Returns `201` with the Enrolment for a first enrolment (`Location`
 `learner` grant has an Enrolment, so in the same transaction the API creates
 the Enrolment (or reactivates a `withdrawn` or `removed` one) with `source`
 `admin`. This path bypasses the enrolment window and `capacity`, and is
-audited (`role.grant`, `enrolment.create` or `enrolment.reactivate`)
-_(assumed)_. The other checks hold: `learner` is granted at Run scope only
-(`422 validation`), a minor is refused (`403 minor-enrolment-blocked`)
-_(assumed)_, and an active Enrolment gives `409 already-enrolled`.
+audited (`role.grant`, `enrolment.create` or `enrolment.reactivate`). The other checks hold: `learner` is granted at Run
+scope only (`422 validation`), and an active Enrolment gives `409 already-enrolled`.
+
+**Minors.** For a minor, both paths also send the guardian a message naming the
+Run, after the transaction _(assumed)_. The guardian has no login, so it goes by
+email from a `noreply` address. That email path is not designed yet (audit
+finding C-09).
 
 **Withdraw:** `POST /enrolments/{id}/withdraw`. Owner only. In one
 transaction: `status` becomes `withdrawn`, the `learner` grant gets
@@ -1491,13 +1545,13 @@ Job or acts. "None" means neither.
 |------|---------|------------|---------|
 | `GET /users/me` | Profile, grants, on-boarding state, notices to show | Signed in | None |
 | `POST /users/me/onboarding` | Finish (or redo, inside the window) on-boarding. Flow 1. `200` User | Signed in | `Idempotency-Key` (optional) |
-| `PATCH /users/me` | Edit `meta`. `date_of_birth` only inside the window; `apaar_abc_id` until `apaar_locks_at`. `200` User | Signed in | `If-Match` |
+| `GET /users/me/display-name-suggestions` | A few friendly names to pick from, made as in the data model, User, note 5: `{items: [string]}`. Saved with `PATCH /users/me` _(assumed)_ | Signed in | None |
+| `PATCH /users/me` | Edit `meta` and `display_name` (at least one letter, never empty). `date_of_birth` only inside the window; `apaar_abc_id` until `apaar_locks_at`. `200` User | Signed in | `If-Match` |
 | `GET /users/me/consents` | Current state per purpose, and the history | Signed in | None |
 | `POST /users/me/consents` | Append a grant or withdrawal. `201` Consent | Signed in | `Idempotency-Key` (optional) |
 | `GET /users/me/notices` | All Notices, newest first | Signed in | None |
 | `POST /users/me/notices/{id}/read` | Set `read_at`. `204` | Owner | `Idempotency-Key` (optional) |
 | `POST /users/me/erasure` | Ask for erasure. Sets `erasure_pending`. `202` Job (`user.erasure`) | Signed in | `Idempotency-Key` (optional) |
-| `POST /users/me/erasure/cancel` | Cancel an erasure in the grace period. `200` User | Signed in | `Idempotency-Key` (optional) |
 | `GET /users/{id}` | Read another User. Audited | `user.read` | None |
 | `POST /users/search` | Find one User by exact email: `{email}`. `200` `{id, name}`, else `404`. Audited, rate-limited | `user.read` or a `role.grant:<role>` | None |
 | `POST /users/lookup` | Names for several Users: `{ids}`. Returns only those the caller may see. One AuditEvent per call | `user.read`, or the caller can already see a grant naming the User | None |
@@ -1560,11 +1614,15 @@ returns `401 reauthentication-required` with `max_age=300` in
 `POST /users/{id}/identity-correction` (the admin's own `auth_time`). It is
 checked in the API, against the claim from the broker _(decided in review)_.
 
-`POST /users/me/erasure/cancel` takes no body and needs a recent sign-in, like
-the request. It works only while the User is `erasure_pending`, else
-`409 invalid-transition`. The User goes back to the status held before, so a
-suspension stays. The erasure Job ends with `{"erased": false}` _(decided in
-review)_.
+**Erasure cannot be undone by the User** _(decided 2026-12-17)_. There is no
+cancel call. Only a `platform_admin` with server access can stop it, within the
+grace period ([sop-erasure-cancel.md](sop-erasure-cancel.md)). Its length is
+the platform setting `erasure_grace_period`, default `P7D`.
+
+- The UI takes consent twice before it sends the request, and says that this
+  is irreversible.
+- The body is `{"confirm_irreversible": true}`, else `422 validation`, and the
+  `user.erasure_request` AuditEvent records it _(the field is assumed)_.
 
 `POST /users/search` matches the whole email, ignoring case _(assumed)_. `name`
 is the legal name, null before on-boarding. It is audited as `user.read`.
@@ -1577,13 +1635,15 @@ for lists such as grants and audit events:
 ```
 
 ```json
-{"items": [{"id": "6f1c2b7e-4a9d-4c51-8e3f-1b2a3c4d5e6f", "name": "Asha Rao"}]}
+{"items": [{"id": "6f1c2b7e-4a9d-4c51-8e3f-1b2a3c4d5e6f", "display_name": "Amazing Asha", "name": "Asha Rao"}]}
 ```
 
 "May see" means the caller holds `user.read` over the User, or can read a grant
-that names them (section 5.2). Other and unknown ids are left out, so the call
-does not say which ids exist _(assumed)_. `name` is null before on-boarding and
-after erasure _(assumed)_. Each call writes one AuditEvent `user.read`, with
+that names them (section 5.2) _(decided 2026-12-15)_. Other and unknown ids are left out, so the call
+does not say which ids exist _(assumed)_. `display_name` is what lists show. It is
+never null (data model, User, note 5). `name` is the legal
+name. It is present only when the caller holds `user.read` over the User, and is
+null before on-boarding and after erasure _(assumed)_. Each call writes one AuditEvent `user.read`, with
 `object: null` and the ids returned in `detail` _(assumed)_.
 
 `POST /users/{id}/suspend` is allowed only from `active`, and `/unsuspend` only from `suspended`. Other states get `409 invalid-transition`.
@@ -1673,7 +1733,7 @@ _(assumed: no dedicated problem type)_. Unknown permission strings get
 | `GET /orgs` | All Orgs, by `name` | Public | None |
 | `GET /orgs/{id}` | One Org | Public | None |
 | `PATCH /orgs/{id}` | Edit `name`, `external_ref`. `200` Org | `org.update` | `If-Match` |
-| `GET /orgs/{id}/courses` | The Org's catalogue | Public | None |
+| `GET /orgs/{id}/courses` | The Org's catalogue. Holders of `course.update` also see Courses with no current Run | Public | None |
 | `POST /orgs/{id}/courses` | Create a Course. Body `{slug, title, summary, meta}`. Allocates `code`. Slug rules and reserved slugs: section 1. `201` Course | `course.create` | `Idempotency-Key` (optional) |
 | `GET /courses` | The catalogue: visible Courses that have a current Run, each with its current Runs. Sorted by `title` | Public | None |
 | `GET /courses?org=&q=` | Bot subset of the search | Public | None |
@@ -1698,6 +1758,10 @@ _(assumed)_. `course.update` is in the Role table, held by `org_admin`, and by
   of its Runs meets all of them together _(assumed)_.
 - Each result is a Course with its `current_runs`, as in
   `GET /courses/{course}`.
+- `GET /orgs/{id}/courses` also lists Courses with no current Run, each with
+  an empty `current_runs`, when the caller holds `course.update` on them
+  _(decided 2026-12-17)_. That response is private and is not cached at the
+  edge _(assumed)_.
 - `GET /courses` and `GET /orgs` are cached at the edge like other catalogue
   pages (flow 3).
 
@@ -1776,6 +1840,7 @@ defaults to `closed` _(assumed)_.
 | `closed` | `archived` | `run.write` _(assumed)_ |
 | Any but `draft` and `suspended` | `suspended` | `run.takedown` |
 | `suspended` | The kept status, or the status the dates imply | `run.restore` |
+| `scheduled`, `enrolling`, `running`, `closed` | The status the dates imply, forward or back | `run.write`, by changing a date |
 
 - **Approve preconditions.** `current_rev` must be 1 or more, and
   `starts_at`, `enrol_opens_at` and `enrol_closes_at` must be set. A `null`
@@ -1811,6 +1876,15 @@ actor in AuditEvent (`run.move`). A wrong move returns
 - `certificate_rules` is validated against its JSON schema. Every change is
   audited with old and new values.
 - Dates can change at any time. That is Org discipline (data model).
+- **A date change moves the status** _(decided 2026-12-17)_. For a
+  `scheduled`, `enrolling`, `running` or `closed` Run, the status is set to
+  what the new dates imply, also backward. It is audited as `run.move`, and
+  forge and public access follow the new status _(assumed)_.
+- **Date history** _(decided 2026-12-17)_. Every `PATCH` of a date or time
+  field records, per field, the old value, the new value, who and when. It is
+  kept on the Run in `meta.date_history`, append-only, written by the server
+  and not settable by clients _(the place is assumed)_. The same holds for
+  dates and times in the item schedule _(assumed)_.
 
 ### 5.5 Uploads and revisions
 
@@ -1899,6 +1973,10 @@ The Job's result carries the new `question_bank_id` and `version_no`
 | `GET /enrolments/{id}/progress` | Progress rows, paged (at most one per item) | Owner | None |
 | `PUT /enrolments/{id}/progress/{item_id}` | `{state, last_position}`. `200` Progress | Owner, with `content.read_enrolled` on the Run | None _(assumed, see below)_ |
 | `GET /enrolments/{id}/certificate` | The Certificate | Owner | None |
+| `POST /enrolments/{id}/complete` | Body `{"mark_items_done": false}`. `200` Enrolment | Owner | `Idempotency-Key` (optional) |
+| `GET /users/me/certificates` | The caller's Certificates | Signed in | None |
+| `GET /users/me/completed-courses` | Enrolments that are `completed` | Signed in | None |
+| `GET /users/me/withdrawals` | Enrolments that are `withdrawn` | Signed in | None |
 
 - `PUT …/progress/{item_id}` body `{"state": "in_progress", "last_position": 312}`.
   It returns `200` with the Progress, whether the row was created or updated
@@ -1908,10 +1986,19 @@ The Job's result carries the new `question_bank_id` and `version_no`
   forward (`not_started`, `in_progress`, `done`) _(assumed)_. A backward move
   is ignored and the current row returned. Because of that, the call takes no
   `If-Match`: two writers cannot lose a step _(assumed)_.
-- An Enrolment becomes `completed` when every item of the current revision that
-  is not `hidden` is `done`. It is checked on each progress write, and by a
-  nightly sweep. It stays `completed`, even if items are added later
-  _(decided in review; the rule is assumed)_.
+- **Enrolment states** _(decided 2026-12-16)_: `enrolled`, `completed`,
+  `certified`, `withdrawn` and `removed`. Abandoning a course is withdrawing.
+- An Enrolment becomes `completed` in either of two ways. The system sets it
+  when every item of the current revision that is not `hidden` is `done`,
+  checked on each progress write and by a nightly sweep. Or the learner marks
+  it with `POST /enrolments/{id}/complete`, even with items unfinished. It
+  stays `completed`, even if items are added later. The call gets
+  `409 invalid-transition` unless the Enrolment is `enrolled` _(assumed)_.
+- The UI offers to mark the unfinished items `done` in bulk while marking
+  complete. It sends `mark_items_done: true` _(the field is assumed)_.
+- `certified` is set when a Certificate is issued. Issue is a lower priority.
+- `completed-courses` does not repeat `certified` ones _(assumed)_. The three
+  lists are paged like any other _(assumed)_.
 - An earned Certificate stays readable by its owner after withdrawal, removal or
   takedown _(decided in review)_.
 - Moderators and authors see progress in aggregate only, through a later
@@ -1929,7 +2016,10 @@ posts, reports on posts, content problem reports and grievances _(decided
 they are tracked in a private ticket tracker. The two services share the User
 identity (the same OIDC token) and the Run id. How the forum learns who may
 read or post in a Run (for example an enrolment check call) is left to its own
-design.
+design. The forum's own design is in [forum/](forum/README.md), which also lists
+what it needs from this API (forum/api.md, section 3). The calls between
+services are in [api-internal.md](api-internal.md), a separate file and, later,
+`src/API/internal.json` _(decided 2026-12-15)_.
 
 ### 5.9 Platform
 
@@ -1962,9 +2052,9 @@ See [future.md](future.md).
 
 ## 7. For review
 
-Points this draft had to decide or found missing. Items 1 to 14 are decided
-and recorded in the data model. Item 15 is open. Items 16 and later are
-proposed, for review.
+Points this draft had to decide or found missing. **Decided on all counts**
+(2026-12-16). Related points still open are listed at the top of this
+document.
 
 1. **Jobs and uploads.** _Decided._ A `job` table (now in the data model), an
    SQS queue with a dead-letter queue for dispatch, and a dedicated `uploads`
@@ -2003,24 +2093,24 @@ proposed, for review.
     not a derived grant.
 13. **Forum read** by `run_auditor`s on `open` Runs. _Decided._ Out of scope: the
     forum is a separate service.
-14. **Minors.** _Decided._ Minor management is future work (guardian model in
-    [future.md](future.md)). Until then a minor finishes on-boarding but
-    cannot enrol.
+14. **Minors.** _Decided, revised 2026-12-16._ The guardian model is future
+    work ([future.md](future.md)). A minor may enrol, and the guardian is told
+    (item 20).
 15. **Forge access.** _Decided._ A non-admin bot owns one organisation per
     Course, and an admin bot handles suspension and erasure. External git is SSH
     only. See Forge, under flow 2.
-16. **Catalogue.** _Proposed, not confirmed (assumed)._ `GET /courses` lists the visible
+16. **Catalogue.** _Decided 2026-12-16._ `GET /courses` lists the visible
     Courses that have a current Run, each with its current Runs, for anyone.
     `POST /courses/search` filters by `org`, `q` (title and summary),
     `run_status` and Run date ranges, and sorts by `title`, `created_at` or
     `starts_at`. `GET /courses?org=&q=` is its bot subset. `GET /orgs` lists
     the Orgs. All are public (section 5.3).
-17. **A Job on a `200` or `201`.** _Proposed, not confirmed (assumed)._ Run creation (`201`,
-    decided), `suspend`, `restore`, and a
-    `PATCH /runs/{run}` that changes `access_mode` or `access_audience`,
-    return `200` with the Run plus a `job` member `{id, href}`. It is the one
-    case where a Job appears outside a `202` (section 1, status codes).
-18. **Reads by permission.** _Proposed, not confirmed (assumed)._ A new permission
+17. **A Job on a `200` or `201`.** _Decided 2026-12-16._ Run creation returns
+    `201`. `suspend`, `restore`, and a `PATCH /runs/{run}` that changes
+    `access_mode` or `access_audience`, return `200`. Each returns the Run plus
+    a `job` member `{id, href}`. It is the one case where a Job appears outside
+    a `202` (section 1, status codes).
+18. **Reads by permission.** _Decided 2026-12-16._ A new permission
     `content.read_enrolled`, held only by `learner`. The flow 3 table now
     tests permissions only: `content.read_enrolled` for enrolled reads,
     `content.read` for `open` Runs with audience `run_auditor`, and
@@ -2034,15 +2124,18 @@ proposed, for review.
     `HttpOnly` cookie. The reverse proxy then checks each file with the API
     and streams it from private S3, so no S3 URL reaches the client (flow 3).
     Decision 8 stands.
-20. **Minors at enrolment.** _Proposed, not confirmed (assumed)._ Enrolment refuses a minor
-    with `403 minor-enrolment-blocked` (decision 14). The same check applies
-    to a `learner` grant through `POST /role-grants`.
-21. **Learner grants and Enrolments.** _Proposed, not confirmed (assumed)._ A `learner`
+20. **Minors at enrolment.** _Decided 2026-12-16._ A minor may enrol, and the
+    guardian is told. This applies to self-enrolment and to a `learner` grant.
+    The guardian's email is taken at on-boarding. The message is information,
+    not a consent step.
+21. **Learner grants and Enrolments.** _Decided 2026-12-16, on condition that
+    every change is audited._ A `learner`
     grant through `POST /role-grants` creates the Enrolment with `source`
     `admin`, bypasses the window and `capacity`, and is audited. A
     `withdrawn` or `removed` User may enrol again: the same row is
     reactivated, and the call returns `200`. A first enrolment returns `201`.
-22. **Permission gaps.** _Proposed, not confirmed (assumed)._ `platform_admin` gets
+    Both paths write AuditEvents for the Enrolment and the grant.
+22. **Permission gaps.** _Decided 2026-12-16._ `platform_admin` gets
     `run.restore` (it had `run.takedown` only). `GET /jobs/{id}` for a
     `qb.build` Job passes for its creator or `qb.write` on its Course. New
     calls `POST /roles` (needs `role.update`) and `GET /role-grants/{id}`.
@@ -2083,5 +2176,23 @@ proposed, for review.
     which includes `author` (data model, Role). Forge access follows `run.write`
     at any scope. So org admins can write to every repository of their Org.
 32. **Privacy rights.** _Decided._ Suspended Users keep their privacy calls,
-    erasure can be cancelled, consent notices carry a language, and
+    erasure can be cancelled (reversed 2026-12-17: only by an operator, section
+    5.1), consent notices carry a language, and
     `privacy_officer` gets `audit.read`.
+33. **Services.** _Decided 2026-12-15._ The internal API is a separate file,
+    [api-internal.md](api-internal.md), with one service credential per
+    calling service. Core is one service built as modules, each with one public
+    interface. Identity and RBAC may be lifted out later. Permission checks use
+    a stored function behind that interface. The forum keeps its own audit
+    trail. Core publishes no permission snapshot for an outage. Workers stay in
+    Core's codebase and database, on Terraform-managed schedules.
+34. **Grievances and infractions.** _Decided 2026-12-15._ `grievance_officer` is
+    scoped (Org or platform). `grievance.handle` is checked at the scope the
+    grievance is against. Every signed-in User may raise one. `infraction.record`
+    goes to `forum_moderator` and `platform_admin`, and an infraction can be
+    appealed as a grievance. `post.read` and the note permissions are new
+    (data model, Role).
+35. **Notes.** _Decided 2026-12-15._ The author chooses the audience. The
+    author and audience read and reply. Only the author edits the note, and
+    each person edits only their own reply, within a 5 minute window. After
+    it, a correction is a new reply (data model, Role, Notes).

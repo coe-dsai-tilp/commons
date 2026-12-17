@@ -50,8 +50,8 @@ Not checked: WCAG, screen readers and mobile widths.
 
 The UI is a concept proof for aligning all teams.
 
-- **Gap 1:** both `conduct-ui.md` and the app's location will change. The new
-  location is not yet decided.
+- **Gap 1:** the app stays in `src/ui/`, and `conduct-ui.md` now says so
+  _(decided 2026-12-15)_.
 - **Gap 2:** `RunRef` gains `name` and `CourseRef` gains `title`. `UserRef`
   stays id only, with names from `POST /users/lookup`
   ([api.md](../api.md)). The types, stub and screens
@@ -61,3 +61,8 @@ The UI is a concept proof for aligning all teams.
   ([data-model.md](../data-model.md), forum_post). The prototype adds private
   threads for grievances and content problem reports. The authors' and
   Grievance Officer's screens are not built.
+
+**Revised 2026-12-15:** the forum is separate, so the UI holds only three links
+to it: discussion, content problem report and grievance. The mocked forum and
+private thread screens are to be removed. This replaces the Gap 3 note on the
+prototype adding private threads.

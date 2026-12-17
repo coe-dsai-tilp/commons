@@ -39,8 +39,8 @@
   `removed` and an AuditEvent with the reason.
 - **Run is `closed` mode.** Only `learner`s read content. The User enrols or
   sees only the teasers.
-- **Minor.** Needs a guardian. Future (SWAYAM milestone). Until then the
-  enrolment is refused with `403 minor-enrolment-blocked` (decision 14).
+- **Minor.** Enrols, and the guardian is told. The full guardian model is
+  future (SWAYAM milestone).
 - **Enrols again after withdrawal or removal.** The same Enrolment row is
   reactivated (`enrolment.reactivate`).
 - **Identity check for credit.** HEI verification through DigiLocker, APAAR or

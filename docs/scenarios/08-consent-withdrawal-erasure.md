@@ -24,14 +24,18 @@
 
 1. The learner clicks "Delete my account".
 2. The platform explains what goes and what stays (certificates the learner
-   wants kept, records the law requires).
-3. The learner confirms after re-login.
-4. The platform sets `status` `erasure_pending` and suspends the User.
-5. After a short grace period, the platform erases or anonymises personal
+   wants kept, records the law requires, and the archived identity record).
+3. The learner confirms after re-login, giving consent twice. The platform
+   says that erasure cannot be undone.
+4. The platform sets `status` `erasure_pending` and suspends the User, who
+   keeps the privacy calls (api.md section 2).
+5. After a short grace period (setting `erasure_grace_period`, default 7 days), the platform erases or anonymises personal
    data: profile fields, `user.meta`, forum post authorship, progress. Grants
    are end-dated, not deleted.
 6. The platform keeps AuditEvent rows for the retention period with
-   `actor_user_id` as an opaque key, and sets `status` `erased`.
+   `actor_user_id` as an opaque key, and sets `status` `erased`. The identity
+   record that maps the key to the person stays in the archive (data model,
+   `pii_archive`).
 7. The platform confirms to the learner by email.
 
 ## Alternative and failure flows
@@ -39,7 +43,9 @@
 - **Learner withdraws core consent.** Same as erasure.
 - **Learner has an HEI link.** The platform warns that the HEI keeps its own
   copy.
-- **Learner changes their mind in the grace period.** Restore the User.
+- **Learner changes their mind in the grace period.** There is no self-service
+  cancel. A `platform_admin` with server access may stop it
+  ([SOP](../sop-erasure-cancel.md)).
 - **Backups.** Erased data ages out of backups on the normal cycle.
 
 ## Data touched
@@ -56,9 +62,10 @@
   retention is legally required.
 - CERT-In log retention (180 days) may override erasure for logs.
 - The opaque-key rule is accepted provisionally. Legal review is still wise.
+- Personal data is kept in `pii_archive` after erasure (decided 2026-12-15).
+  The consent notice must say so _(assumed)_. Legal advice is pending.
 
 ## Open questions
 
-- How long is the grace period?
 - Do certificates survive erasure as an anonymous "issued" record?
 - How do we erase from logs pushed by Cloudflare?

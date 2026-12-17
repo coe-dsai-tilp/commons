@@ -2,8 +2,8 @@
 
 **Deferred.** The guardian model is a SWAYAM compliance milestone and is
 listed in [future.md](../future.md). This scenario keeps the intended flow so
-the data model does not block it. Today the platform records `is_minor`
-(derived from DOB) and nothing more.
+the data model does not block it. Today (decided 2026-12-16) a minor may
+enrol, and the guardian is told at the email taken at on-boarding. The guardian does not log in or consent yet.
 
 ## Actors
 
@@ -29,11 +29,7 @@ the data model does not block it. Today the platform records `is_minor`
    `notice_sha256`.
 7. The minor's User is activated with minor settings: no tracking-based
    ads, no behavioural profiling, forum visibility limited.
-8. The minor receives the default `run_auditor` grant. Once the guardian
-   model exists, the minor can enrol in Runs. Until then (decision 14), a
-   minor finishes on-boarding with `run_auditor` only, and enrolment is
-   refused with `403 minor-enrolment-blocked`, by self-enrolment or by a
-   moderator's `learner` grant (api.md, flow 4).
+8. The minor receives the default `run_auditor` grant and can enrol in Runs.
 
 ## Alternative and failure flows
 

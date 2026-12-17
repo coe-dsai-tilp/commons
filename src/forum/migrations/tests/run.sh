@@ -1,0 +1,37 @@
+#!/bin/sh
+# Apply, roll back and re-apply every forum migration on a throwaway
+# PostgreSQL, then run the checks in this folder. Same method as
+# src/migrations/tests/run.sh. It writes nothing into the repository.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+mig=$(dirname "$here")
+tmp=$(mktemp -d)
+trap 'pg_ctl -D "$tmp/data" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
+
+initdb -D "$tmp/data" -U postgres -A trust >/dev/null
+pg_ctl -D "$tmp/data" -l "$tmp/log" -o "-k $tmp -c listen_addresses=" -w start >/dev/null
+export PGHOST="$tmp" PGUSER=postgres PGDATABASE=forum
+createdb forum
+export DATABASE_URL="postgres://postgres@/forum?host=$tmp"
+export DBMATE_MIGRATIONS_DIR="$mig"
+export DBMATE_SCHEMA_FILE="${SCHEMA_FILE:-$tmp/schema.sql}"
+
+total=$(find "$mig" -maxdepth 1 -name '*.sql' | wc -l)
+dbmate --no-dump-schema up
+i=0
+while [ "$i" -lt "$total" ]; do
+  dbmate --no-dump-schema rollback >/dev/null
+  i=$((i + 1))
+done
+left=$(psql -Atc "SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'schema_migrations'")
+[ "$left" = 0 ] || { echo "rollback left $left tables" >&2; exit 1; }
+fn=$(psql -Atc "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public'")
+[ "$fn" = 0 ] || { echo "rollback left $fn functions" >&2; exit 1; }
+dbmate up
+
+for f in "$here"/*.sql; do
+  [ -e "$f" ] || continue
+  psql -q -v ON_ERROR_STOP=1 -f "$f"
+done
+
+echo "OK: $total migrations"

@@ -23,8 +23,7 @@
 3. The page shows Run dates (IST), language and certificate rules.
 4. The learner clicks "Enrol".
 5. The platform checks the enrolment window is open (whatever the status
-   among `scheduled`, `enrolling` and `running`), that the learner is not a
-   minor, and that there is capacity.
+   among `scheduled`, `enrolling` and `running`) and that there is capacity.
 6. The platform shows a short notice: what data the Run uses (progress,
    forum posts) and who sees it (course staff). The notice is a
    commit-SHA permalink with its SHA-256.
@@ -42,8 +41,8 @@
 - **Run full or enrolment closed.** The platform offers another current Run
   of the Course.
 - **Already enrolled.** The platform opens the Run. No new Enrolment.
-- **Learner is a minor.** Refused with `403 minor-enrolment-blocked` until
-  the guardian model exists (decision 14, see [03](03-minor-learner.md)).
+- **Learner is a minor.** Enrols, and the guardian is told (see
+  [03](03-minor-learner.md)).
 - **Learner withdrew or was removed earlier.** The same Enrolment is
   reactivated. No new row.
 - **Learner declines the notice.** No Enrolment. Only the decline is in the

@@ -99,7 +99,11 @@ Never rename or retype a column in place.
 
 ## Retention and cleanup
 
-A scheduled worker task runs hourly:
+Periodic work runs as separate worker tasks, on schedules managed by Terraform
+_(decided 2026-12-15)_. The Terraform itself is outside this repository. This
+covers the hourly task below and the data archival service.
+
+The hourly task runs:
 
 ```sql
 SELECT cleanup_expired();
@@ -110,6 +114,10 @@ SELECT audit_event_ensure_partitions();
 uploads older than 30 days. `audit_event_ensure_partitions()` keeps twelve
 months of partitions ahead.
 
+The hourly task also refreshes `is_minor`, by updating the rows of minors who
+have turned 18 (audit finding C-20). Without it they stay blocked from
+enrolling.
+
 Audit events are kept for at least one year _(assumed; legal to confirm)_.
 After that the owner archives the oldest month to the log store, then runs
 `DROP TABLE audit_event_YYYY_MM`. The application cannot do either.
@@ -119,6 +127,10 @@ to move them before that month's partition can be made.
 
 The schema dump lists the partitions that exist on the day it is made, so
 their names change over time.
+
+Personal data is kept longer, possibly for good, in `pii_archive` (data model)
+_(decided 2026-12-15; legal advice later)_. A separate data archival service
+fills it. `cleanup_expired()` never touches it.
 
 ## Reference data
 

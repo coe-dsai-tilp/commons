@@ -1,0 +1,4323 @@
+{
+  "openapi": "3.2.0",
+  "info": {
+    "title": "Commons forum service API",
+    "version": "1.0.0-draft",
+    "description": "HTTP API of the forum service, served at `/forum/api/v1` (assumed).\n\n**Status: draft.** Described from `docs/forum/api.md`, which is the authority\nfor paths, bodies, statuses, permissions and rules. The data model is\n`docs/forum/data-model.md`. Items marked assumed there are assumed here.\n\n**One service, five thread types.** Discussions, reports on posts, content\nproblem reports, grievances and internal notes (a proposed type) share one\nthread shape. Visibility, who handles a thread, deadlines and retention are set\nper type, and a thread is private by default. A thread the caller may not see is\na `404`, never a `403`.\n\n**Same conventions as the platform API** (`src/API/api.json`): JSON in and out,\n`snake_case`, RFC 9457 problems with the same `type` base, IST (`+05:30`)\ntimestamps, cursor paging without totals, `POST .../search`, `Idempotency-Key`\non creates, `If-Match` on `PATCH`.\n\n**Users.** A User appears as `{id, display_name}`. The forum never returns a\nlegal name.\n\n**Authentication.** The same OIDC bearer token as the platform. The forum asks\nthe platform what the caller may do (`GET /users/me/permissions`) and enforces it\nin its database with row-level security. `x-permission` gives the permission an\noperation needs, as in the platform API. Calls from the platform use a\nclient-credentials token (`service`).\n\n**Operation extensions.** `x-permission`, `x-idempotency` (`optional-key`,\n`safe` or `idempotent`) and `x-if-match` (`required` or `none`), as in the\nplatform API.\n\n**Placeholders.** The server URL, the problem type base\n`https://commons.example/problems/`, the OIDC and token URLs, the contact and the\nlicence are placeholders, fixed before release.\n",
+    "contact": {
+      "name": "Placeholder: the API owners, to be named before release"
+    },
+    "license": {
+      "name": "Placeholder: to be decided (the repository is MIT)",
+      "url": "https://commons.example/licence"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://commons.example/forum/api/v1",
+      "name": "placeholder",
+      "description": "Placeholder host. The path prefix `/forum/api/v1` is assumed."
+    }
+  ],
+  "security": [
+    {
+      "oidc": []
+    },
+    {
+      "bearer": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Threads",
+      "summary": "Threads of every type.",
+      "description": "Create, read, search and handle threads of every type.",
+      "kind": "nav"
+    },
+    {
+      "name": "Replies",
+      "summary": "Replies in a thread.",
+      "description": "Replies, including internal replies that only handlers see.",
+      "kind": "nav"
+    },
+    {
+      "name": "Attachments",
+      "summary": "Files on threads and replies.",
+      "description": "Files, scanned before they are served (assumed).",
+      "kind": "nav"
+    },
+    {
+      "name": "Reference",
+      "summary": "Types and the caller's abilities.",
+      "description": "Thread types and what the caller may create and handle.",
+      "kind": "nav"
+    },
+    {
+      "name": "Internal",
+      "summary": "Calls from the platform.",
+      "description": "Service to service. Not for browsers.",
+      "kind": "nav"
+    }
+  ],
+  "paths": {
+    "/threads": {
+      "post": {
+        "operationId": "createThread",
+        "tags": [
+          "Threads"
+        ],
+        "summary": "Create a thread",
+        "description": "Starts a thread of any type. What the caller needs depends on the type: `post.create` on the Run for a discussion, `post.read` for a report on a post, `content.read` for a content report, a sign-in for a grievance, `note.write` within the audience for a note. The forum asks the platform for the Run's Course and Org. `target` is required for `post_report` and forbidden for the others. `audience` is required for `staff_note` and forbidden for the others.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          }
+        ],
+        "x-permission": "by type (data-model.md, Who may do what)",
+        "x-idempotency": "optional-key",
+        "x-if-match": "none",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateThread"
+              },
+              "example": {
+                "type": "grievance",
+                "title": "Wrong name on my certificate",
+                "body": "My certificate shows a spelling mistake."
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new Thread.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Thread"
+                },
+                "example": {
+                  "id": "2d30c964-a196-495b-8cb7-f6e8ac7b74fb",
+                  "ref": "GRV-2026-000012",
+                  "type": "grievance",
+                  "run": {
+                    "id": "8237dc0a-d68f-45ed-b24e-d86e1db76e7b",
+                    "short": "a3f-0b2",
+                    "name": "Spring 2027"
+                  },
+                  "subject": {
+                    "type": "item",
+                    "ref": "a3f-0b2-07"
+                  },
+                  "target": null,
+                  "audience": null,
+                  "author": {
+                    "id": "5200877b-29a9-46fd-8731-20d7d83c8400",
+                    "display_name": "Quiet Otter"
+                  },
+                  "participants": [],
+                  "title": "Wrong name on my certificate",
+                  "body": "My certificate shows a spelling mistake.",
+                  "status": "in_progress",
+                  "assignee": {
+                    "id": "eb8bc0c7-9477-4343-8286-3f623e7735cf",
+                    "display_name": "Grievance Officer"
+                  },
+                  "ack_due_at": "2027-02-01T10:00:00+05:30",
+                  "due_at": "2027-02-16T10:00:00+05:30",
+                  "acknowledged_at": "2027-02-01T11:30:00+05:30",
+                  "resolution": null,
+                  "resolved_by": null,
+                  "resolved_at": null,
+                  "closed_at": null,
+                  "edited_at": null,
+                  "reply_count": 2,
+                  "last_activity_at": "2027-02-02T09:00:00+05:30",
+                  "created_at": "2027-02-01T10:00:00+05:30",
+                  "can": {
+                    "reply": true,
+                    "edit": false,
+                    "withdraw": true,
+                    "handle": false
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "409": {
+            "description": "A request with the same `Idempotency-Key` is still being processed.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://commons.example/problems/idempotency-in-progress",
+                  "title": "Idempotency in progress",
+                  "status": 409,
+                  "detail": "A request with the same `Idempotency-Key` is still being processed.",
+                  "instance": "/forum/api/v1/threads",
+                  "request_id": "01JF8CDGZ7G5FGFM8V9BRAD0NK"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          }
+        },
+        "security": [
+          {
+            "oidc": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "get": {
+        "operationId": "listThreads",
+        "tags": [
+          "Threads"
+        ],
+        "summary": "List threads the caller can see",
+        "description": "A limited subset of the search filters, for bots and `curl`. Sorted by `-last_activity_at`. Paged, no totals. Filters apply inside what the caller may see.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/QType"
+          },
+          {
+            "$ref": "#/components/parameters/QRun"
+          },
+          {
+            "$ref": "#/components/parameters/QStatus"
+          },
+          {
+            "$ref": "#/components/parameters/QMine"
+          },
+          {
+            "$ref": "#/components/parameters/QAssigned"
+          },
+          {
+            "$ref": "#/components/parameters/QOverdue"
+          },
+          {
+            "$ref": "#/components/parameters/QText"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          }
+        ],
+        "x-permission": "any signed-in User; rows by type",
+        "x-idempotency": "safe",
+        "x-if-match": "none",
+        "responses": {
+          "200": {
+            "description": "A page of Threads.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadPage"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "id": "2d30c964-a196-495b-8cb7-f6e8ac7b74fb",
+                      "ref": "GRV-2026-000012",
+                      "type": "grievance",
+                      "run": {
+                        "id": "8237dc0a-d68f-45ed-b24e-d86e1db76e7b",
+                        "short": "a3f-0b2",
+                        "name": "Spring 2027"
+                      },
+                      "subject": {
+                        "type": "item",
+                        "ref": "a3f-0b2-07"
+                      },
+                      "target": null,
+                      "audience": null,
+                      "author": {
+                        "id": "5200877b-29a9-46fd-8731-20d7d83c8400",
+                        "display_name": "Quiet Otter"
+                      },
+                      "participants": [],
+                      "title": "Wrong name on my certificate",
+                      "body": "My certificate shows a spelling mistake.",
+                      "status": "in_progress",
+                      "assignee": {
+                        "id": "eb8bc0c7-9477-4343-8286-3f623e7735cf",
+                        "display_name": "Grievance Officer"
+                      },
+                      "ack_due_at": "2027-02-01T10:00:00+05:30",
+                      "due_at": "2027-02-16T10:00:00+05:30",
+                      "acknowledged_at": "2027-02-01T11:30:00+05:30",
+                      "resolution": null,
+                      "resolved_by": null,
+                      "resolved_at": null,
+                      "closed_at": null,
+                      "edited_at": null,
+                      "reply_count": 2,
+                      "last_activity_at": "2027-02-02T09:00:00+05:30",
+                      "created_at": "2027-02-01T10:00:00+05:30",
+                      "can": {
+                        "reply": true,
+                        "edit": false,
+                        "withdraw": true,
+                        "handle": false
+                      }
+                    }
+                  ],
+                  "next_cursor": "eyJrIjoiLi4uIn0"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          }
+        },
+        "security": [
+          {
+            "oidc": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/threads/search": {
+      "post": {
+        "operationId": "searchThreads",
+        "tags": [
+          "Threads"
+        ],
+        "summary": "Search threads the caller can see",
+        "description": "The search of api.md section 1, over threads. Filter fields: `type`, `status`, `run`, `org`, `course`, `author`, `assignee` (`me` is accepted), `created_at`, `due_at`, `last_activity_at`, `overdue` and `q`. Sort: `-last_activity_at` (default), `due_at`, `-created_at`. Read-only, so it takes no `Idempotency-Key`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          }
+        ],
+        "x-permission": "any signed-in User; rows by type",
+        "x-idempotency": "safe",
+        "x-if-match": "none",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThreadSearch"
+              },
+              "example": {
+                "filter": {
+                  "type": "grievance",
+                  "overdue": true
+                },
+                "sort": [
+                  "due_at"
+                ],
+                "limit": 20
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "A page of Threads.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadPage"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "id": "2d30c964-a196-495b-8cb7-f6e8ac7b74fb",
+                      "ref": "GRV-2026-000012",
+                      "type": "grievance",
+                      "run": {
+                        "id": "8237dc0a-d68f-45ed-b24e-d86e1db76e7b",
+                        "short": "a3f-0b2",
+                        "name": "Spring 2027"
+                      },
+                      "subject": {
+                        "type": "item",
+                        "ref": "a3f-0b2-07"
+                      },
+                      "target": null,
+                      "audience": null,
+                      "author": {
+                        "id": "5200877b-29a9-46fd-8731-20d7d83c8400",
+                        "display_name": "Quiet Otter"
+                      },
+                      "participants": [],
+                      "title": "Wrong name on my certificate",
+                      "body": "My certificate shows a spelling mistake.",
+                      "status": "in_progress",
+                      "assignee": {
+                        "id": "eb8bc0c7-9477-4343-8286-3f623e7735cf",
+                        "display_name": "Grievance Officer"
+                      },
+                      "ack_due_at": "2027-02-01T10:00:00+05:30",
+                      "due_at": "2027-02-16T10:00:00+05:30",
+                      "acknowledged_at": "2027-02-01T11:30:00+05:30",
+                      "resolution": null,
+                      "resolved_by": null,
+                      "resolved_at": null,
+                      "closed_at": null,
+                      "edited_at": null,
+                      "reply_count": 2,
+                      "last_activity_at": "2027-02-02T09:00:00+05:30",
+                      "created_at": "2027-02-01T10:00:00+05:30",
+                      "can": {
+                        "reply": true,
+                        "edit": false,
+                        "withdraw": true,
+                        "handle": false
+                      }
+                    }
+                  ],
+                  "next_cursor": "eyJrIjoiLi4uIn0"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          }
+        },
+        "security": [
+          {
+            "oidc": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/threads/{thread}": {
+      "get": {
+        "operationId": "getThread",
+        "tags": [
+          "Threads"
+        ],
+        "summary": "Read a thread",
+        "description": "A `404` if the caller may not see it.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Thread"
+          },
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          }
+        ],
+        "x-permission": "by type (data-model.md)",
+        "x-idempotency": "safe",
+        "x-if-match": "none",
+        "responses": {
+          "200": {
+            "description": "The Thread.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Thread"
+                },
+                "example": {
+                  "id": "2d30c964-a196-495b-8cb7-f6e8ac7b74fb",
+                  "ref": "GRV-2026-000012",
+                  "type": "grievance",
+                  "run": {
+                    "id": "8237dc0a-d68f-45ed-b24e-d86e1db76e7b",
+                    "short": "a3f-0b2",
+                    "name": "Spring 2027"
+                  },
+                  "subject": {
+                    "type": "item",
+                    "ref": "a3f-0b2-07"
+                  },
+                  "target": null,
+                  "audience": null,
+                  "author": {
+                    "id": "5200877b-29a9-46fd-8731-20d7d83c8400",
+                    "display_name": "Quiet Otter"
+                  },
+                  "participants": [],
+                  "title": "Wrong name on my certificate",
+                  "body": "My certificate shows a spelling mistake.",
+                  "status": "in_progress",
+                  "assignee": {
+                    "id": "eb8bc0c7-9477-4343-8286-3f623e7735cf",
+                    "display_name": "Grievance Officer"
+                  },
+                  "ack_due_at": "2027-02-01T10:00:00+05:30",
+                  "due_at": "2027-02-16T10:00:00+05:30",
+                  "acknowledged_at": "2027-02-01T11:30:00+05:30",
+                  "resolution": null,
+                  "resolved_by": null,
+                  "resolved_at": null,
+                  "closed_at": null,
+                  "edited_at": null,
+                  "reply_count": 2,
+                  "last_activity_at": "2027-02-02T09:00:00+05:30",
+                  "created_at": "2027-02-01T10:00:00+05:30",
+                  "can": {
+                    "reply": true,
+                    "edit": false,
+                    "withdraw": true,
+                    "handle": false
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          }
+        },
+        "security": [
+          {
+            "oidc": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "operationId": "updateThread",
+        "tags": [
+          "Threads"
+        ],
+        "summary": "Edit an open discussion",
+        "description": "Only the author may edit, and only a discussion that is `open`. A report, a grievance and a note are records and cannot be edited. Body is JSON Merge Patch.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Thread"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          }
+        ],
+        "x-permission": "the author",
+        "x-idempotency": "idempotent",
+        "x-if-match": "required",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/merge-patch+json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateThread"
+              },
+              "example": {
+                "body": "A better question"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The Thread.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Thread"
+                },
+                "example": {
+                  "id": "2d30c964-a196-495b-8cb7-f6e8ac7b74fb",
+                  "ref": "GRV-2026-000012",
+                  "type": "grievance",
+                  "run": {
+                    "id": "8237dc0a-d68f-45ed-b24e-d86e1db76e7b",
+                    "short": "a3f-0b2",
+                    "name": "Spring 2027"
+                  },
+                  "subject": {
+                    "type": "item",
+                    "ref": "a3f-0b2-07"
+                  },
+                  "target": null,
+                  "audience": null,
+                  "author": {
+                    "id": "5200877b-29a9-46fd-8731-20d7d83c8400",
+                    "display_name": "Quiet Otter"
+                  },
+                  "participants": [],
+                  "title": "Wrong name on my certificate",
+                  "body": "My certificate shows a spelling mistake.",
+                  "status": "in_progress",
+                  "assignee": {
+                    "id": "eb8bc0c7-9477-4343-8286-3f623e7735cf",
+                    "display_name": "Grievance Officer"
+                  },
+                  "ack_due_at": "2027-02-01T10:00:00+05:30",
+                  "due_at": "2027-02-16T10:00:00+05:30",
+                  "acknowledged_at": "2027-02-01T11:30:00+05:30",
+                  "resolution": null,
+                  "resolved_by": null,
+                  "resolved_at": null,
+                  "closed_at": null,
+                  "edited_at": null,
+                  "reply_count": 2,
+                  "last_activity_at": "2027-02-02T09:00:00+05:30",
+                  "created_at": "2027-02-01T10:00:00+05:30",
+                  "can": {
+                    "reply": true,
+                    "edit": false,
+                    "withdraw": true,
+                    "handle": false
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "409": {
+            "description": "The thread is no longer an open discussion.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://commons.example/problems/thread-closed",
+                  "title": "Thread closed",
+                  "status": 409,
+                  "detail": "The thread is no longer an open discussion.",
+                  "instance": "/forum/api/v1/threads",
+                  "request_id": "01JFCDE9FN46THP3PP0ES14STN"
+                }
+              }
+            }
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem412"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem422"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem428"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          }
+        },
+        "security": [
+          {
+            "oidc": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/threads/{thread}/status": {
+      "post": {
+        "operationId": "changeThreadStatus",
+        "tags": [
+          "Threads"
+        ],
+        "summary": "Change a thread's status",
+        "description": "Transitions of api.md section 2.1. A handler resolves, dismisses, reopens, hides, locks or removes; the author may withdraw a report or a grievance. `resolution` is required for `resolved` and `dismissed`. Setting `in_progress` records `acknowledged_at`. A removed thread cannot change.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Thread"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          }
+        ],
+        "x-permission": "handler of the type, or the author for `withdrawn`",
+        "x-idempotency": "optional-key",
+        "x-if-match": "none",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatusChange"
+              },
+              "example": {
+                "status": "resolved",
+                "resolution": "The certificate was reissued."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The Thread.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Thread"
+                },
+                "example": {
+                  "id": "2d30c964-a196-495b-8cb7-f6e8ac7b74fb",
+                  "ref": "GRV-2026-000012",
+                  "type": "grievance",
+                  "run": {
+                    "id": "8237dc0a-d68f-45ed-b24e-d86e1db76e7b",
+                    "short": "a3f-0b2",
+                    "name": "Spring 2027"
+                  },
+                  "subject": {
+                    "type": "item",
+                    "ref": "a3f-0b2-07"
+                  },
+                  "target": null,
+                  "audience": null,
+                  "author": {
+                    "id": "5200877b-29a9-46fd-8731-20d7d83c8400",
+                    "display_name": "Quiet Otter"
+                  },
+                  "participants": [],
+                  "title": "Wrong name on my certificate",
+                  "body": "My certificate shows a spelling mistake.",
+                  "status": "in_progress",
+                  "assignee": {
+                    "id": "eb8bc0c7-9477-4343-8286-3f623e7735cf",
+                    "display_name": "Grievance Officer"
+                  },
+                  "ack_due_at": "2027-02-01T10:00:00+05:30",
+                  "due_at": "2027-02-16T10:00:00+05:30",
+                  "acknowledged_at": "2027-02-01T11:30:00+05:30",
+                  "resolution": null,
+                  "resolved_by": null,
+                  "resolved_at": null,
+                  "closed_at": null,
+                  "edited_at": null,
+                  "reply_count": 2,
+                  "last_activity_at": "2027-02-02T09:00:00+05:30",
+                  "created_at": "2027-02-01T10:00:00+05:30",
+                  "can": {
+                    "reply": true,
+                    "edit": false,
+                    "withdraw": true,
+                    "handle": false
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "409": {
+            "description": "The thread is not in a state that allows this change.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://commons.example/problems/invalid-transition",
+                  "title": "Invalid transition",
+                  "status": 409,
+                  "detail": "The thread is not in a state that allows this change.",
+                  "instance": "/forum/api/v1/threads",
+                  "request_id": "01JFK8A0VGNBYF4RMYBMWBWNE7"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          }
+        },
+        "security": [
+          {
+            "oidc": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/threads/{thread}/assign": {
+      "post": {
+        "operationId": "assignThread",
+        "tags": [
+          "Threads"
+        ],
+        "summary": "Assign a thread",
+        "description": "Sets or clears the assignee. The service checks that the assignee holds the handler permission, because the grants are in the platform.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Thread"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          }
+        ],
+        "x-permission": "handler of the type",
+        "x-idempotency": "optional-key",
+        "x-if-match": "none",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignBody"
+              },
+              "example": {
+                "assignee": "5200877b-29a9-46fd-8731-20d7d83c8400"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The Thread.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Thread"
+                },
+                "example": {
+                  "id": "2d30c964-a196-495b-8cb7-f6e8ac7b74fb",
+                  "ref": "GRV-2026-000012",
+                  "type": "grievance",
+                  "run": {
+                    "id": "8237dc0a-d68f-45ed-b24e-d86e1db76e7b",
+                    "short": "a3f-0b2",
+                    "name": "Spring 2027"
+                  },
+                  "subject": {
+                    "type": "item",
+                    "ref": "a3f-0b2-07"
+                  },
+                  "target": null,
+                  "audience": null,
+                  "author": {
+                    "id": "5200877b-29a9-46fd-8731-20d7d83c8400",
+                    "display_name": "Quiet Otter"
+                  },
+                  "participants": [],
+                  "title": "Wrong name on my certificate",
+                  "body": "My certificate shows a spelling mistake.",
+                  "status": "in_progress",
+                  "assignee": {
+                    "id": "eb8bc0c7-9477-4343-8286-3f623e7735cf",
+                    "display_name": "Grievance Officer"
+                  },
+                  "ack_due_at": "2027-02-01T10:00:00+05:30",
+                  "due_at": "2027-02-16T10:00:00+05:30",
+                  "acknowledged_at": "2027-02-01T11:30:00+05:30",
+                  "resolution": null,
+                  "resolved_by": null,
+                  "resolved_at": null,
+                  "closed_at": null,
+                  "edited_at": null,
+                  "reply_count": 2,
+                  "last_activity_at": "2027-02-02T09:00:00+05:30",
+                  "created_at": "2027-02-01T10:00:00+05:30",
+                  "can": {
+                    "reply": true,
+                    "edit": false,
+                    "withdraw": true,
+                    "handle": false
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          }
+        },
+        "security": [
+          {
+            "oidc": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/threads/{thread}/participants": {
+      "put": {
+        "operationId": "setThreadParticipants",
+        "tags": [
+          "Threads"
+        ],
+        "summary": "Invite participants",
+        "description": "Replaces the invited participants of a private thread, at most 10. For example a poster invited to a report that concerns them.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Thread"
+          },
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          }
+        ],
+        "x-permission": "handler of the type",
+        "x-idempotency": "idempotent",
+        "x-if-match": "none",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParticipantsBody"
+              },
+              "example": {
+                "users": [
+                  "5200877b-29a9-46fd-8731-20d7d83c8400"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The Thread.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Thread"
+                },
+                "example": {
+                  "id": "2d30c964-a196-495b-8cb7-f6e8ac7b74fb",
+                  "ref": "GRV-2026-000012",
+                  "type": "grievance",
+                  "run": {
+                    "id": "8237dc0a-d68f-45ed-b24e-d86e1db76e7b",
+                    "short": "a3f-0b2",
+                    "name": "Spring 2027"
+                  },
+                  "subject": {
+                    "type": "item",
+                    "ref": "a3f-0b2-07"
+                  },
+                  "target": null,
+                  "audience": null,
+                  "author": {
+                    "id": "5200877b-29a9-46fd-8731-20d7d83c8400",
+                    "display_name": "Quiet Otter"
+                  },
+                  "participants": [],
+                  "title": "Wrong name on my certificate",
+                  "body": "My certificate shows a spelling mistake.",
+                  "status": "in_progress",
+                  "assignee": {
+                    "id": "eb8bc0c7-9477-4343-8286-3f623e7735cf",
+                    "display_name": "Grievance Officer"
+                  },
+                  "ack_due_at": "2027-02-01T10:00:00+05:30",
+                  "due_at": "2027-02-16T10:00:00+05:30",
+                  "acknowledged_at": "2027-02-01T11:30:00+05:30",
+                  "resolution": null,
+                  "resolved_by": null,
+                  "resolved_at": null,
+                  "closed_at": null,
+                  "edited_at": null,
+                  "reply_count": 2,
+                  "last_activity_at": "2027-02-02T09:00:00+05:30",
+                  "created_at": "2027-02-01T10:00:00+05:30",
+                  "can": {
+                    "reply": true,
+                    "edit": false,
+                    "withdraw": true,
+                    "handle": false
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          }
+        },
+        "security": [
+          {
+            "oidc": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/threads/{thread}/events": {
+      "get": {
+        "operationId": "listThreadEvents",
+        "tags": [
+          "Threads"
+        ],
+        "summary": "Read a thread's history",
+        "description": "Oldest first. Written by the service, never changed. Shown to handlers, not to the author.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Thread"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          }
+        ],
+        "x-permission": "handler of the type",
+        "x-idempotency": "safe",
+        "x-if-match": "none",
+        "responses": {
+          "200": {
+            "description": "A page of Events.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventPage"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "id": "a11c856f-ad97-4ed2-b5fa-4a76aa588678",
+                      "actor": {
+                        "id": "eb8bc0c7-9477-4343-8286-3f623e7735cf",
+                        "display_name": "Grievance Officer"
+                      },
+                      "action": "status",
+                      "detail": {
+                        "from": "open",
+                        "to": "in_progress"
+                      },
+                      "at": "2027-02-01T11:30:00+05:30"
+                    }
+                  ],
+                  "next_cursor": null
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          }
+        },
+        "security": [
+          {
+            "oidc": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/threads/{thread}/replies": {
+      "get": {
+        "operationId": "listReplies",
+        "tags": [
+          "Replies"
+        ],
+        "summary": "List the replies of a thread",
+        "description": "Oldest first. Internal replies and removed bodies are shown to handlers only.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Thread"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          }
+        ],
+        "x-permission": "whoever sees the thread",
+        "x-idempotency": "safe",
+        "x-if-match": "none",
+        "responses": {
+          "200": {
+            "description": "A page of Replies.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplyPage"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "id": "788f8b2b-d6c1-4a74-82f8-676519c9a0ca",
+                      "thread": "2d30c964-a196-495b-8cb7-f6e8ac7b74fb",
+                      "author": {
+                        "id": "5200877b-29a9-46fd-8731-20d7d83c8400",
+                        "display_name": "Quiet Otter"
+                      },
+                      "body": "I have attached the scan.",
+                      "internal": false,
+                      "status": "visible",
+                      "edited_at": null,
+                      "created_at": "2027-02-01T12:00:00+05:30",
+                      "can": {
+                        "edit": false,
+                        "moderate": false
+                      }
+                    }
+                  ],
+                  "next_cursor": null
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          }
+        },
+        "security": [
+          {
+            "oidc": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "createReply",
+        "tags": [
+          "Replies"
+        ],
+        "summary": "Reply to a thread",
+        "description": "Needs `post.create` or `post.moderate` for a discussion, `note.write` for a note, and visibility of the thread for the other types. `internal: true` is for handlers only. The thread must be `open` or `in_progress`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Thread"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          }
+        ],
+        "x-permission": "per type (data-model.md)",
+        "x-idempotency": "optional-key",
+        "x-if-match": "none",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateReply"
+              },
+              "example": {
+                "body": "I have attached the scan.",
+                "internal": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new Reply.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reply"
+                },
+                "example": {
+                  "id": "788f8b2b-d6c1-4a74-82f8-676519c9a0ca",
+                  "thread": "2d30c964-a196-495b-8cb7-f6e8ac7b74fb",
+                  "author": {
+                    "id": "5200877b-29a9-46fd-8731-20d7d83c8400",
+                    "display_name": "Quiet Otter"
+                  },
+                  "body": "I have attached the scan.",
+                  "internal": false,
+                  "status": "visible",
+                  "edited_at": null,
+                  "created_at": "2027-02-01T12:00:00+05:30",
+                  "can": {
+                    "edit": false,
+                    "moderate": false
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "409": {
+            "description": "The thread is not `open` or `in_progress`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://commons.example/problems/thread-closed",
+                  "title": "Thread closed",
+                  "status": 409,
+                  "detail": "The thread is not `open` or `in_progress`.",
+                  "instance": "/forum/api/v1/threads",
+                  "request_id": "01JFCDE9FN46THP3PP0ES14STN"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          }
+        },
+        "security": [
+          {
+            "oidc": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/replies/{id}": {
+      "patch": {
+        "operationId": "updateReply",
+        "tags": [
+          "Replies"
+        ],
+        "summary": "Edit a reply",
+        "description": "The author, of a visible reply in an open discussion. Body is JSON Merge Patch.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          }
+        ],
+        "x-permission": "the author",
+        "x-idempotency": "idempotent",
+        "x-if-match": "required",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/merge-patch+json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateReply"
+              },
+              "example": {
+                "body": "Corrected text"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The Reply.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reply"
+                },
+                "example": {
+                  "id": "788f8b2b-d6c1-4a74-82f8-676519c9a0ca",
+                  "thread": "2d30c964-a196-495b-8cb7-f6e8ac7b74fb",
+                  "author": {
+                    "id": "5200877b-29a9-46fd-8731-20d7d83c8400",
+                    "display_name": "Quiet Otter"
+                  },
+                  "body": "I have attached the scan.",
+                  "internal": false,
+                  "status": "visible",
+                  "edited_at": null,
+                  "created_at": "2027-02-01T12:00:00+05:30",
+                  "can": {
+                    "edit": false,
+                    "moderate": false
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "409": {
+            "description": "The discussion is no longer open.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://commons.example/problems/thread-closed",
+                  "title": "Thread closed",
+                  "status": 409,
+                  "detail": "The discussion is no longer open.",
+                  "instance": "/forum/api/v1/threads",
+                  "request_id": "01JFCDE9FN46THP3PP0ES14STN"
+                }
+              }
+            }
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem412"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem422"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem428"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          }
+        },
+        "security": [
+          {
+            "oidc": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/replies/{id}/status": {
+      "post": {
+        "operationId": "changeReplyStatus",
+        "tags": [
+          "Replies"
+        ],
+        "summary": "Hide or remove a reply",
+        "description": "A moderator of a discussion, or the handler of another type. A removed reply stays removed.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          }
+        ],
+        "x-permission": "post.moderate, or the handler of the type",
+        "x-idempotency": "optional-key",
+        "x-if-match": "none",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplyStatusBody"
+              },
+              "example": {
+                "status": "hidden"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The Reply.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reply"
+                },
+                "example": {
+                  "id": "788f8b2b-d6c1-4a74-82f8-676519c9a0ca",
+                  "thread": "2d30c964-a196-495b-8cb7-f6e8ac7b74fb",
+                  "author": {
+                    "id": "5200877b-29a9-46fd-8731-20d7d83c8400",
+                    "display_name": "Quiet Otter"
+                  },
+                  "body": "I have attached the scan.",
+                  "internal": false,
+                  "status": "visible",
+                  "edited_at": null,
+                  "created_at": "2027-02-01T12:00:00+05:30",
+                  "can": {
+                    "edit": false,
+                    "moderate": false
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "409": {
+            "description": "A removed reply cannot change.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://commons.example/problems/invalid-transition",
+                  "title": "Invalid transition",
+                  "status": 409,
+                  "detail": "A removed reply cannot change.",
+                  "instance": "/forum/api/v1/threads",
+                  "request_id": "01JFK8A0VGNBYF4RMYBMWBWNE7"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          }
+        },
+        "security": [
+          {
+            "oidc": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/threads/{thread}/attachments": {
+      "post": {
+        "operationId": "createAttachment",
+        "tags": [
+          "Attachments"
+        ],
+        "summary": "Attach a file",
+        "description": "Creates the record and returns a short-lived URL for one `PUT` of the file. The worker scans it. Limits (assumed): 10 MiB, five per reply, PDF, PNG, JPEG and plain text.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Thread"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          }
+        ],
+        "x-permission": "the author of the thread or reply",
+        "x-idempotency": "optional-key",
+        "x-if-match": "none",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAttachment"
+              },
+              "example": {
+                "name": "scan.pdf",
+                "content_type": "application/pdf",
+                "size_bytes": 482113,
+                "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The Attachment and where to upload.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentCreated"
+                },
+                "example": {
+                  "attachment": {
+                    "id": "683449aa-1f3f-4e12-bf06-47be75010292",
+                    "thread": "2d30c964-a196-495b-8cb7-f6e8ac7b74fb",
+                    "reply": null,
+                    "name": "scan.pdf",
+                    "content_type": "application/pdf",
+                    "size_bytes": 482113,
+                    "scan_status": "pending",
+                    "created_at": "2027-02-01T10:05:00+05:30"
+                  },
+                  "upload": {
+                    "url": "https://files.commons.example/forum/k1?sig=abc",
+                    "method": "PUT",
+                    "expires_at": "2027-02-01T10:15:00+05:30"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          }
+        },
+        "security": [
+          {
+            "oidc": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/attachments/{id}": {
+      "get": {
+        "operationId": "getAttachment",
+        "tags": [
+          "Attachments"
+        ],
+        "summary": "Read an attachment",
+        "description": "`download` is a short-lived URL, set only when the scan is `clean`. A blocked file is never served.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          },
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          }
+        ],
+        "x-permission": "whoever sees the thread, or the internal reply",
+        "x-idempotency": "safe",
+        "x-if-match": "none",
+        "responses": {
+          "200": {
+            "description": "The Attachment.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentDetail"
+                },
+                "example": {
+                  "id": "683449aa-1f3f-4e12-bf06-47be75010292",
+                  "thread": "2d30c964-a196-495b-8cb7-f6e8ac7b74fb",
+                  "reply": null,
+                  "name": "scan.pdf",
+                  "content_type": "application/pdf",
+                  "size_bytes": 482113,
+                  "scan_status": "clean",
+                  "created_at": "2027-02-01T10:05:00+05:30",
+                  "download": {
+                    "url": "https://files.commons.example/forum/k1?sig=def",
+                    "method": "GET",
+                    "expires_at": "2027-02-01T10:20:00+05:30"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "409": {
+            "description": "The file failed the scan.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://commons.example/problems/attachment-blocked",
+                  "title": "Attachment blocked",
+                  "status": 409,
+                  "detail": "The file failed the scan.",
+                  "instance": "/forum/api/v1/threads",
+                  "request_id": "01JFJHRS8QSCA9BF535R4R1ZAJ"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          }
+        },
+        "security": [
+          {
+            "oidc": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/thread-types": {
+      "get": {
+        "operationId": "listThreadTypes",
+        "tags": [
+          "Reference"
+        ],
+        "summary": "List the thread types",
+        "description": "The five types with their allowed statuses and deadlines. Not paged.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          }
+        ],
+        "x-permission": "any signed-in User",
+        "x-idempotency": "safe",
+        "x-if-match": "none",
+        "responses": {
+          "200": {
+            "description": "The types.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadTypeList"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "type": "grievance",
+                      "title": "Grievance",
+                      "ref_prefix": "GRV",
+                      "run_required": false,
+                      "visibility": "private",
+                      "statuses": [
+                        "open",
+                        "in_progress",
+                        "resolved",
+                        "dismissed",
+                        "withdrawn"
+                      ],
+                      "ack_hours": 24,
+                      "due_days": 15
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          }
+        },
+        "security": [
+          {
+            "oidc": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/me/capabilities": {
+      "get": {
+        "operationId": "getCapabilities",
+        "tags": [
+          "Reference"
+        ],
+        "summary": "What the caller may create and handle",
+        "description": "For the UI, so it shows the right buttons. Not a security check: the database decides.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/QCapRun"
+          },
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          }
+        ],
+        "x-permission": "any signed-in User",
+        "x-idempotency": "safe",
+        "x-if-match": "none",
+        "responses": {
+          "200": {
+            "description": "The abilities.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Capabilities"
+                },
+                "example": {
+                  "create": [
+                    "discussion",
+                    "post_report",
+                    "content_report",
+                    "grievance"
+                  ],
+                  "handle": []
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          }
+        },
+        "security": [
+          {
+            "oidc": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/internal/erasures": {
+      "post": {
+        "operationId": "eraseForumUser",
+        "tags": [
+          "Internal"
+        ],
+        "summary": "Report an erasure",
+        "description": "Called by the platform when it erases a User. Renames the User to `Deleted user`. Posts stay and show that name. Reports and grievances stay until their retention ends. Idempotent.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          }
+        ],
+        "x-permission": "service token, scope `forum.erase`",
+        "x-idempotency": "idempotent",
+        "x-if-match": "none",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErasureBody"
+              },
+              "example": {
+                "user": "5200877b-29a9-46fd-8731-20d7d83c8400"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          }
+        },
+        "security": [
+          {
+            "service": [
+              "forum.erase"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Uuid": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "description": "A lowercase UUID."
+      },
+      "Timestamp": {
+        "type": "string",
+        "format": "date-time",
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?\\+05:30$",
+        "description": "ISO 8601 with the IST offset `+05:30`, never `Z`."
+      },
+      "Cursor": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Opaque, signed. Expires after 24 hours and is bound to its filter, sort and caller."
+      },
+      "ThreadRef": {
+        "type": "string",
+        "pattern": "^[A-Z]{2,5}-[0-9]{4}-[0-9]{6}$",
+        "description": "The readable reference of a thread: type prefix, year, number.",
+        "examples": [
+          "GRV-2026-000012"
+        ]
+      },
+      "ThreadType": {
+        "type": "string",
+        "enum": [
+          "discussion",
+          "post_report",
+          "content_report",
+          "grievance",
+          "staff_note"
+        ],
+        "description": "`discussion`, `post_report`, `content_report`, `grievance`, or `staff_note` (an internal note, proposed)."
+      },
+      "ThreadStatus": {
+        "type": "string",
+        "enum": [
+          "open",
+          "in_progress",
+          "resolved",
+          "dismissed",
+          "withdrawn",
+          "locked",
+          "hidden",
+          "removed",
+          "closed"
+        ],
+        "description": "Each type allows a few of these. See `GET /thread-types`."
+      },
+      "ReplyStatus": {
+        "type": "string",
+        "enum": [
+          "visible",
+          "hidden",
+          "removed"
+        ]
+      },
+      "Audience": {
+        "type": "string",
+        "enum": [
+          "authors",
+          "moderators",
+          "admins"
+        ],
+        "description": "Who may read an internal note: anyone with `note.read` in scope (`authors`), also `run.approve` (`moderators`), or also `user.suspend` (`admins`)."
+      },
+      "UserRef": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "display_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "id",
+          "display_name"
+        ],
+        "additionalProperties": false,
+        "description": "A User as the forum shows them: the display name, never the legal name. `Deleted user` after erasure.",
+        "examples": [
+          {
+            "id": "5200877b-29a9-46fd-8731-20d7d83c8400",
+            "display_name": "Quiet Otter"
+          }
+        ]
+      },
+      "RunRef": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "short": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{3}-[0-9a-f]{3}$"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "short",
+          "name"
+        ],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "id": "8237dc0a-d68f-45ed-b24e-d86e1db76e7b",
+            "short": "a3f-0b2",
+            "name": "Spring 2027"
+          }
+        ]
+      },
+      "Subject": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "run",
+              "item",
+              "course",
+              "user",
+              "enrolment"
+            ]
+          },
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "type",
+          "ref"
+        ],
+        "additionalProperties": false,
+        "description": "What a thread is about, in Core: a Run or Course (`ccc-rrr`, slug), an item (`ccc-rrr-ii`), a User or an Enrolment (ids).",
+        "examples": [
+          {
+            "type": "item",
+            "ref": "a3f-0b2-07"
+          }
+        ]
+      },
+      "TargetIn": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "reply"
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/Uuid"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "additionalProperties": false,
+        "description": "The post a report is about.",
+        "examples": [
+          {
+            "kind": "reply",
+            "id": "788f8b2b-d6c1-4a74-82f8-676519c9a0ca"
+          }
+        ]
+      },
+      "Target": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "reply"
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "excerpt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "excerpt"
+        ],
+        "additionalProperties": false,
+        "description": "The post a report is about. The excerpt is null unless the caller may see the post.",
+        "examples": [
+          {
+            "kind": "reply",
+            "id": "788f8b2b-d6c1-4a74-82f8-676519c9a0ca",
+            "excerpt": "You are all idiots"
+          }
+        ]
+      },
+      "Can": {
+        "type": "object",
+        "properties": {
+          "reply": {
+            "type": "boolean"
+          },
+          "edit": {
+            "type": "boolean"
+          },
+          "withdraw": {
+            "type": "boolean"
+          },
+          "handle": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "reply",
+          "edit",
+          "withdraw",
+          "handle"
+        ],
+        "additionalProperties": false,
+        "description": "What the caller may do with this thread now. For the UI. Not a security check."
+      },
+      "Thread": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "ref": {
+            "$ref": "#/components/schemas/ThreadRef"
+          },
+          "type": {
+            "$ref": "#/components/schemas/ThreadType"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Subject"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Target"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "audience": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Audience"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "author": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "participants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserRef"
+            },
+            "maxItems": 10
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10000
+          },
+          "status": {
+            "$ref": "#/components/schemas/ThreadStatus"
+          },
+          "assignee": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ack_due_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "due_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "acknowledged_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 10000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resolved_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "edited_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reply_count": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Replies the caller can see."
+          },
+          "last_activity_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "can": {
+            "$ref": "#/components/schemas/Can"
+          }
+        },
+        "required": [
+          "id",
+          "ref",
+          "type",
+          "run",
+          "subject",
+          "target",
+          "audience",
+          "author",
+          "participants",
+          "title",
+          "body",
+          "status",
+          "assignee",
+          "ack_due_at",
+          "due_at",
+          "acknowledged_at",
+          "resolution",
+          "resolved_by",
+          "resolved_at",
+          "closed_at",
+          "edited_at",
+          "reply_count",
+          "last_activity_at",
+          "created_at",
+          "can"
+        ],
+        "additionalProperties": false,
+        "description": "A thread: the opening post of any type. Carries a strong `ETag`.",
+        "examples": [
+          {
+            "id": "2d30c964-a196-495b-8cb7-f6e8ac7b74fb",
+            "ref": "GRV-2026-000012",
+            "type": "grievance",
+            "run": {
+              "id": "8237dc0a-d68f-45ed-b24e-d86e1db76e7b",
+              "short": "a3f-0b2",
+              "name": "Spring 2027"
+            },
+            "subject": {
+              "type": "item",
+              "ref": "a3f-0b2-07"
+            },
+            "target": null,
+            "audience": null,
+            "author": {
+              "id": "5200877b-29a9-46fd-8731-20d7d83c8400",
+              "display_name": "Quiet Otter"
+            },
+            "participants": [],
+            "title": "Wrong name on my certificate",
+            "body": "My certificate shows a spelling mistake.",
+            "status": "in_progress",
+            "assignee": {
+              "id": "eb8bc0c7-9477-4343-8286-3f623e7735cf",
+              "display_name": "Grievance Officer"
+            },
+            "ack_due_at": "2027-02-01T10:00:00+05:30",
+            "due_at": "2027-02-16T10:00:00+05:30",
+            "acknowledged_at": "2027-02-01T11:30:00+05:30",
+            "resolution": null,
+            "resolved_by": null,
+            "resolved_at": null,
+            "closed_at": null,
+            "edited_at": null,
+            "reply_count": 2,
+            "last_activity_at": "2027-02-02T09:00:00+05:30",
+            "created_at": "2027-02-01T10:00:00+05:30",
+            "can": {
+              "reply": true,
+              "edit": false,
+              "withdraw": true,
+              "handle": false
+            }
+          }
+        ]
+      },
+      "ThreadPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Thread"
+            }
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Cursor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True on the last page when the depth cap cut the list."
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "additionalProperties": false,
+        "description": "One page of threads. `next_cursor` is null on the last page. There are no totals."
+      },
+      "CreateThread": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "$ref": "#/components/schemas/ThreadType"
+          },
+          "run": {
+            "type": "string",
+            "description": "Run id or `ccc-rrr`. Required for `discussion`, `post_report` and `content_report`."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10000
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TargetIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Subject"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "audience": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Audience"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "body"
+        ],
+        "additionalProperties": false,
+        "description": "`target` is required for `post_report` and forbidden for the others. `audience` is required for `staff_note` and forbidden for the others.",
+        "examples": [
+          {
+            "type": "post_report",
+            "run": "a3f-0b2",
+            "title": "Abusive reply",
+            "body": "The reply insults other learners.",
+            "target": {
+              "kind": "reply",
+              "id": "788f8b2b-d6c1-4a74-82f8-676519c9a0ca"
+            }
+          }
+        ]
+      },
+      "UpdateThread": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10000
+          }
+        },
+        "required": [],
+        "additionalProperties": false,
+        "description": "JSON Merge Patch. Only the author of an open discussion.",
+        "examples": [
+          {
+            "body": "A better question"
+          }
+        ]
+      },
+      "StatusChange": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/ThreadStatus"
+          },
+          "resolution": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "additionalProperties": false,
+        "description": "`resolution` is required for `resolved` and `dismissed`.",
+        "examples": [
+          {
+            "status": "resolved",
+            "resolution": "The certificate was reissued."
+          }
+        ]
+      },
+      "AssignBody": {
+        "type": "object",
+        "properties": {
+          "assignee": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "assignee"
+        ],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "assignee": "eb8bc0c7-9477-4343-8286-3f623e7735cf"
+          }
+        ]
+      },
+      "ParticipantsBody": {
+        "type": "object",
+        "properties": {
+          "users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Uuid"
+            },
+            "maxItems": 10,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "users"
+        ],
+        "additionalProperties": false,
+        "description": "Replaces the list of invited participants.",
+        "examples": [
+          {
+            "users": [
+              "5200877b-29a9-46fd-8731-20d7d83c8400"
+            ]
+          }
+        ]
+      },
+      "Reply": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "thread": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "author": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "body": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 10000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "internal": {
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ReplyStatus"
+          },
+          "edited_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "can": {
+            "type": "object",
+            "properties": {
+              "edit": {
+                "type": "boolean"
+              },
+              "moderate": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "edit",
+              "moderate"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "thread",
+          "author",
+          "body",
+          "internal",
+          "status",
+          "edited_at",
+          "created_at",
+          "can"
+        ],
+        "additionalProperties": false,
+        "description": "A reply. `body` is null for a removed reply, except to handlers.",
+        "examples": [
+          {
+            "id": "788f8b2b-d6c1-4a74-82f8-676519c9a0ca",
+            "thread": "2d30c964-a196-495b-8cb7-f6e8ac7b74fb",
+            "author": {
+              "id": "5200877b-29a9-46fd-8731-20d7d83c8400",
+              "display_name": "Quiet Otter"
+            },
+            "body": "I have attached the scan.",
+            "internal": false,
+            "status": "visible",
+            "edited_at": null,
+            "created_at": "2027-02-01T12:00:00+05:30",
+            "can": {
+              "edit": false,
+              "moderate": false
+            }
+          }
+        ]
+      },
+      "ReplyPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Reply"
+            }
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Cursor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True on the last page when the depth cap cut the list."
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "additionalProperties": false,
+        "description": "One page of replies. `next_cursor` is null on the last page. There are no totals."
+      },
+      "CreateReply": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10000
+          },
+          "internal": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "additionalProperties": false,
+        "description": "`internal` is for handlers only.",
+        "examples": [
+          {
+            "body": "I have attached the scan.",
+            "internal": false
+          }
+        ]
+      },
+      "UpdateReply": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10000
+          }
+        },
+        "required": [],
+        "additionalProperties": false,
+        "description": "JSON Merge Patch.",
+        "examples": [
+          {
+            "body": "Corrected text"
+          }
+        ]
+      },
+      "ReplyStatusBody": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/ReplyStatus"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "status": "hidden"
+          }
+        ]
+      },
+      "Attachment": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "thread": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "reply": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "content_type": {
+            "type": "string",
+            "enum": [
+              "application/pdf",
+              "image/png",
+              "image/jpeg",
+              "text/plain"
+            ]
+          },
+          "size_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10485760
+          },
+          "scan_status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "clean",
+              "blocked"
+            ]
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        },
+        "required": [
+          "id",
+          "thread",
+          "reply",
+          "name",
+          "content_type",
+          "size_bytes",
+          "scan_status",
+          "created_at"
+        ],
+        "additionalProperties": false,
+        "description": "A file on a thread or reply. Types and sizes are assumed.",
+        "examples": [
+          {
+            "id": "683449aa-1f3f-4e12-bf06-47be75010292",
+            "thread": "2d30c964-a196-495b-8cb7-f6e8ac7b74fb",
+            "reply": null,
+            "name": "scan.pdf",
+            "content_type": "application/pdf",
+            "size_bytes": 482113,
+            "scan_status": "pending",
+            "created_at": "2027-02-01T10:05:00+05:30"
+          }
+        ]
+      },
+      "SignedUrl": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "GET",
+              "PUT"
+            ]
+          },
+          "expires_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        },
+        "required": [
+          "url",
+          "method",
+          "expires_at"
+        ],
+        "additionalProperties": false,
+        "description": "A short-lived URL for one request to the file store.",
+        "examples": [
+          {
+            "url": "https://files.commons.example/forum/k1?sig=abc",
+            "method": "PUT",
+            "expires_at": "2027-02-01T10:15:00+05:30"
+          }
+        ]
+      },
+      "CreateAttachment": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "content_type": {
+            "type": "string",
+            "enum": [
+              "application/pdf",
+              "image/png",
+              "image/jpeg",
+              "text/plain"
+            ]
+          },
+          "size_bytes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "reply": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "content_type",
+          "size_bytes",
+          "sha256"
+        ],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "name": "scan.pdf",
+            "content_type": "application/pdf",
+            "size_bytes": 482113,
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ]
+      },
+      "AttachmentCreated": {
+        "type": "object",
+        "properties": {
+          "attachment": {
+            "$ref": "#/components/schemas/Attachment"
+          },
+          "upload": {
+            "$ref": "#/components/schemas/SignedUrl"
+          }
+        },
+        "required": [
+          "attachment",
+          "upload"
+        ],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "attachment": {
+              "id": "683449aa-1f3f-4e12-bf06-47be75010292",
+              "thread": "2d30c964-a196-495b-8cb7-f6e8ac7b74fb",
+              "reply": null,
+              "name": "scan.pdf",
+              "content_type": "application/pdf",
+              "size_bytes": 482113,
+              "scan_status": "pending",
+              "created_at": "2027-02-01T10:05:00+05:30"
+            },
+            "upload": {
+              "url": "https://files.commons.example/forum/k1?sig=abc",
+              "method": "PUT",
+              "expires_at": "2027-02-01T10:15:00+05:30"
+            }
+          }
+        ]
+      },
+      "AttachmentDetail": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "thread": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "reply": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "content_type": {
+            "type": "string",
+            "enum": [
+              "application/pdf",
+              "image/png",
+              "image/jpeg",
+              "text/plain"
+            ]
+          },
+          "size_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10485760
+          },
+          "scan_status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "clean",
+              "blocked"
+            ]
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "download": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignedUrl"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "thread",
+          "reply",
+          "name",
+          "content_type",
+          "size_bytes",
+          "scan_status",
+          "created_at",
+          "download"
+        ],
+        "additionalProperties": false,
+        "description": "An Attachment with its `download` URL. `download` is set only when `scan_status` is `clean`.",
+        "examples": [
+          {
+            "id": "683449aa-1f3f-4e12-bf06-47be75010292",
+            "thread": "2d30c964-a196-495b-8cb7-f6e8ac7b74fb",
+            "reply": null,
+            "name": "scan.pdf",
+            "content_type": "application/pdf",
+            "size_bytes": 482113,
+            "scan_status": "clean",
+            "created_at": "2027-02-01T10:05:00+05:30",
+            "download": {
+              "url": "https://files.commons.example/forum/k1?sig=def",
+              "method": "GET",
+              "expires_at": "2027-02-01T10:20:00+05:30"
+            }
+          }
+        ]
+      },
+      "Event": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "create",
+              "status",
+              "assign",
+              "participants"
+            ]
+          },
+          "detail": {
+            "type": "object"
+          },
+          "at": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        },
+        "required": [
+          "id",
+          "actor",
+          "action",
+          "detail",
+          "at"
+        ],
+        "additionalProperties": false,
+        "description": "One line of a thread's history. Shown to handlers.",
+        "examples": [
+          {
+            "id": "a11c856f-ad97-4ed2-b5fa-4a76aa588678",
+            "actor": {
+              "id": "eb8bc0c7-9477-4343-8286-3f623e7735cf",
+              "display_name": "Grievance Officer"
+            },
+            "action": "status",
+            "detail": {
+              "from": "open",
+              "to": "in_progress"
+            },
+            "at": "2027-02-01T11:30:00+05:30"
+          }
+        ]
+      },
+      "EventPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Event"
+            }
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Cursor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True on the last page when the depth cap cut the list."
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "additionalProperties": false,
+        "description": "One page of events. `next_cursor` is null on the last page. There are no totals."
+      },
+      "ThreadFilter": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ThreadType"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "in": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/ThreadType"
+                    },
+                    "minItems": 1
+                  }
+                },
+                "required": [
+                  "in"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ThreadStatus"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "in": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/ThreadStatus"
+                    },
+                    "minItems": 1
+                  }
+                },
+                "required": [
+                  "in"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "run": {
+            "type": "string"
+          },
+          "org": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "course": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "author": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "assignee": {
+            "type": "string",
+            "description": "A User id, or `me`."
+          },
+          "created_at": {
+            "type": "object",
+            "properties": {
+              "gte": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "lte": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "gt": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "lt": {
+                "$ref": "#/components/schemas/Timestamp"
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "due_at": {
+            "type": "object",
+            "properties": {
+              "gte": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "lte": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "gt": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "lt": {
+                "$ref": "#/components/schemas/Timestamp"
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "last_activity_at": {
+            "type": "object",
+            "properties": {
+              "gte": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "lte": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "gt": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "lt": {
+                "$ref": "#/components/schemas/Timestamp"
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "overdue": {
+            "type": "boolean"
+          },
+          "q": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [],
+        "additionalProperties": false,
+        "description": "Conditions that must all hold. They apply inside what the caller may see."
+      },
+      "ThreadSearch": {
+        "type": "object",
+        "properties": {
+          "filter": {
+            "$ref": "#/components/schemas/ThreadFilter"
+          },
+          "sort": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "last_activity_at",
+                "-last_activity_at",
+                "due_at",
+                "-due_at",
+                "created_at",
+                "-created_at"
+              ]
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Cursor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "filter": {
+              "type": "grievance",
+              "status": {
+                "in": [
+                  "open",
+                  "in_progress"
+                ]
+              },
+              "overdue": true
+            },
+            "sort": [
+              "due_at"
+            ],
+            "limit": 20
+          }
+        ]
+      },
+      "ThreadTypeInfo": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "$ref": "#/components/schemas/ThreadType"
+          },
+          "title": {
+            "type": "string"
+          },
+          "ref_prefix": {
+            "type": "string",
+            "pattern": "^[A-Z]{2,5}$"
+          },
+          "run_required": {
+            "type": "boolean"
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "private",
+              "run_members"
+            ]
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThreadStatus"
+            },
+            "minItems": 1
+          },
+          "ack_hours": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "due_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "ref_prefix",
+          "run_required",
+          "visibility",
+          "statuses",
+          "ack_hours",
+          "due_days"
+        ],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "type": "grievance",
+            "title": "Grievance",
+            "ref_prefix": "GRV",
+            "run_required": false,
+            "visibility": "private",
+            "statuses": [
+              "open",
+              "in_progress",
+              "resolved",
+              "dismissed",
+              "withdrawn"
+            ],
+            "ack_hours": 24,
+            "due_days": 15
+          }
+        ]
+      },
+      "ThreadTypeList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThreadTypeInfo"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false,
+        "description": "Not paged: five types."
+      },
+      "Capabilities": {
+        "type": "object",
+        "properties": {
+          "create": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThreadType"
+            }
+          },
+          "handle": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThreadType"
+            }
+          }
+        },
+        "required": [
+          "create",
+          "handle"
+        ],
+        "additionalProperties": false,
+        "description": "What the caller may create and handle in the Run asked about, or on the platform. For the UI. Not a security check.",
+        "examples": [
+          {
+            "create": [
+              "discussion",
+              "post_report",
+              "content_report",
+              "grievance"
+            ],
+            "handle": []
+          }
+        ]
+      },
+      "ErasureBody": {
+        "type": "object",
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/Uuid"
+          }
+        },
+        "required": [
+          "user"
+        ],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "user": "5200877b-29a9-46fd-8731-20d7d83c8400"
+          }
+        ]
+      },
+      "ProblemType": {
+        "type": "string",
+        "enum": [
+          "malformed-request",
+          "validation",
+          "unauthenticated",
+          "forbidden",
+          "not-found",
+          "user-erased",
+          "user-suspended",
+          "unsupported-media-type",
+          "precondition-required",
+          "precondition-failed",
+          "idempotency-key-reuse",
+          "idempotency-in-progress",
+          "rate-limited",
+          "internal",
+          "thread-closed",
+          "invalid-transition",
+          "target-not-found",
+          "attachment-blocked",
+          "upload-too-large"
+        ],
+        "description": "The suffix of the problem `type`, after `https://commons.example/problems/`."
+      },
+      "Problem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https://commons\\.example/problems/"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "minimum": 400,
+            "maximum": 599
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "pointer": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "pointer",
+                "message"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "request_id"
+        ],
+        "additionalProperties": true,
+        "description": "RFC 9457 problem details. Branch on `type`, never on `title`."
+      }
+    },
+    "responses": {
+      "Problem400": {
+        "description": "The body is not valid JSON, or a header is malformed.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/XRequestId"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "example": {
+              "type": "https://commons.example/problems/malformed-request",
+              "title": "Malformed request",
+              "status": 400,
+              "detail": "The body is not valid JSON, or a header is malformed.",
+              "instance": "/forum/api/v1/threads",
+              "request_id": "01JFE2TANRMCDGEYTF4KSVQFQZ"
+            }
+          }
+        }
+      },
+      "Problem401": {
+        "description": "No token, or the token is invalid or expired. Carries `WWW-Authenticate: Bearer`.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/XRequestId"
+          },
+          "WWW-Authenticate": {
+            "schema": {
+              "type": "string"
+            },
+            "example": "Bearer error=\"invalid_token\""
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "example": {
+              "type": "https://commons.example/problems/unauthenticated",
+              "title": "Unauthenticated",
+              "status": 401,
+              "detail": "No token, or the token is invalid or expired. Carries `WWW-Authenticate: Bearer`.",
+              "instance": "/forum/api/v1/threads",
+              "request_id": "01JFSYREDAK1EH73XATAWTRJB0"
+            }
+          }
+        }
+      },
+      "Problem403": {
+        "description": "Signed in and the resource is visible, but the permission is missing.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/XRequestId"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "example": {
+              "type": "https://commons.example/problems/forbidden",
+              "title": "Forbidden",
+              "status": 403,
+              "detail": "Signed in and the resource is visible, but the permission is missing.",
+              "instance": "/forum/api/v1/threads",
+              "request_id": "01JF5HHPZ8TS5X854HJPRCR8YY"
+            }
+          }
+        }
+      },
+      "Problem404": {
+        "description": "The thread, reply or attachment does not exist, or the caller may not see it.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/XRequestId"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "example": {
+              "type": "https://commons.example/problems/not-found",
+              "title": "Not found",
+              "status": 404,
+              "detail": "The thread, reply or attachment does not exist, or the caller may not see it.",
+              "instance": "/forum/api/v1/threads",
+              "request_id": "01JFAQKC9KK32GM6QYE2C50FXV"
+            }
+          }
+        }
+      },
+      "Problem412": {
+        "description": "`If-Match` does not match the current `ETag`.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/XRequestId"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "example": {
+              "type": "https://commons.example/problems/precondition-failed",
+              "title": "Precondition failed",
+              "status": 412,
+              "detail": "`If-Match` does not match the current `ETag`.",
+              "instance": "/forum/api/v1/threads",
+              "request_id": "01JFPER5K7KXST7F2M1T4VTC6C"
+            }
+          }
+        }
+      },
+      "Problem413": {
+        "description": "The declared size is over the limit.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/XRequestId"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "example": {
+              "type": "https://commons.example/problems/upload-too-large",
+              "title": "Upload too large",
+              "status": 413,
+              "detail": "The declared size is over the limit.",
+              "instance": "/forum/api/v1/threads",
+              "request_id": "01JFQC66A94RE7FCZX3KS1RS2F"
+            }
+          }
+        }
+      },
+      "Problem415": {
+        "description": "The `Content-Type` is not one the endpoint takes.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/XRequestId"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "example": {
+              "type": "https://commons.example/problems/unsupported-media-type",
+              "title": "Unsupported media type",
+              "status": 415,
+              "detail": "The `Content-Type` is not one the endpoint takes.",
+              "instance": "/forum/api/v1/threads",
+              "request_id": "01JFX5AQAYCYDRZYX1PX7T7ETF"
+            }
+          }
+        }
+      },
+      "Problem422": {
+        "description": "The body or query fails validation. `errors` lists `{pointer, message}`.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/XRequestId"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "example": {
+              "type": "https://commons.example/problems/validation",
+              "title": "Validation failed",
+              "status": 422,
+              "detail": "The body or query fails validation. `errors` lists `{pointer, message}`.",
+              "instance": "/forum/api/v1/threads",
+              "request_id": "01JF8PH1TWYY7Z6HNRDX7N9R7M",
+              "errors": [
+                {
+                  "pointer": "/title",
+                  "message": "must not be empty"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "Problem428": {
+        "description": "`If-Match` is missing.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/XRequestId"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "example": {
+              "type": "https://commons.example/problems/precondition-required",
+              "title": "Precondition required",
+              "status": 428,
+              "detail": "`If-Match` is missing.",
+              "instance": "/forum/api/v1/threads",
+              "request_id": "01JFHF7DWFQWHGYWBS34096SXM"
+            }
+          }
+        }
+      },
+      "Problem429": {
+        "description": "Carries `Retry-After`.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/XRequestId"
+          },
+          "Retry-After": {
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "example": 30
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "example": {
+              "type": "https://commons.example/problems/rate-limited",
+              "title": "Rate limited",
+              "status": 429,
+              "detail": "Carries `Retry-After`.",
+              "instance": "/forum/api/v1/threads",
+              "request_id": "01JFGQSQXM92RQJ6C60M06ZN8B"
+            }
+          }
+        }
+      },
+      "Problem500": {
+        "description": "Unexpected. Only the `request_id` is useful.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/XRequestId"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "example": {
+              "type": "https://commons.example/problems/internal",
+              "title": "Internal error",
+              "status": 500,
+              "detail": "Unexpected. Only the `request_id` is useful.",
+              "instance": "/forum/api/v1/threads",
+              "request_id": "01JFZGMXJ1YKDVGPQZQ6GA2XC1"
+            }
+          }
+        }
+      }
+    },
+    "parameters": {
+      "Thread": {
+        "name": "thread",
+        "in": "path",
+        "required": true,
+        "description": "A thread: its UUID, or its reference such as `GRV-2026-000012`.",
+        "schema": {
+          "oneOf": [
+            {
+              "$ref": "#/components/schemas/Uuid"
+            },
+            {
+              "$ref": "#/components/schemas/ThreadRef"
+            }
+          ]
+        },
+        "example": "GRV-2026-000012"
+      },
+      "Id": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "description": "A UUID.",
+        "example": "788f8b2b-d6c1-4a74-82f8-676519c9a0ca"
+      },
+      "Cursor": {
+        "name": "cursor",
+        "in": "query",
+        "schema": {
+          "$ref": "#/components/schemas/Cursor"
+        },
+        "description": "The `next_cursor` of the previous page. Absent for the first page."
+      },
+      "Limit": {
+        "name": "limit",
+        "in": "query",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        },
+        "description": "Page size. Above the maximum gets `422 validation`."
+      },
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        },
+        "description": "A client-made UUID. Optional. Kept 24 hours, scoped to the caller. Reuse with another body gets `422 idempotency-key-reuse`; a retry in flight gets `409 idempotency-in-progress`.",
+        "example": "3f2b8c1d-6e4a-4b7f-9c0d-1a2b3c4d5e6f"
+      },
+      "IfMatch": {
+        "name": "If-Match",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": "The strong `ETag` as last read. Missing gets `428`, stale gets `412`.",
+        "example": "\"t-4\""
+      },
+      "XRequestId": {
+        "name": "X-Request-Id",
+        "in": "header",
+        "schema": {
+          "type": "string"
+        },
+        "description": "Optional. Kept if 8 to 64 characters of `[A-Za-z0-9_-]`, else replaced.",
+        "example": "01JF7X2Q9N3V8R6T4K5M0P1C2D"
+      },
+      "QType": {
+        "name": "type",
+        "in": "query",
+        "schema": {
+          "$ref": "#/components/schemas/ThreadType"
+        },
+        "description": "Only this type."
+      },
+      "QRun": {
+        "name": "run",
+        "in": "query",
+        "schema": {
+          "type": "string"
+        },
+        "description": "A Run id or `ccc-rrr`.",
+        "example": "a3f-0b2"
+      },
+      "QStatus": {
+        "name": "status",
+        "in": "query",
+        "schema": {
+          "$ref": "#/components/schemas/ThreadStatus"
+        },
+        "description": "Only this status."
+      },
+      "QMine": {
+        "name": "mine",
+        "in": "query",
+        "schema": {
+          "type": "boolean"
+        },
+        "description": "Only threads the caller started."
+      },
+      "QAssigned": {
+        "name": "assigned_to_me",
+        "in": "query",
+        "schema": {
+          "type": "boolean"
+        },
+        "description": "Only threads assigned to the caller."
+      },
+      "QOverdue": {
+        "name": "overdue",
+        "in": "query",
+        "schema": {
+          "type": "boolean"
+        },
+        "description": "Only open threads past `due_at`."
+      },
+      "QText": {
+        "name": "q",
+        "in": "query",
+        "schema": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": "Case-insensitive text match on title and body."
+      },
+      "QCapRun": {
+        "name": "run",
+        "in": "query",
+        "schema": {
+          "type": "string"
+        },
+        "description": "A Run id or `ccc-rrr`. Absent means the platform.",
+        "example": "a3f-0b2"
+      }
+    },
+    "headers": {
+      "XRequestId": {
+        "description": "The request id, kept or replaced.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "01JF7X2Q9N3V8R6T4K5M0P1C2D"
+      },
+      "ETag": {
+        "description": "A strong ETag. Send it as `If-Match` on `PATCH`.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "\"t-4\""
+      },
+      "Location": {
+        "description": "The URL of the created resource.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "/forum/api/v1/threads/2d30c964-a196-495b-8cb7-f6e8ac7b74fb"
+      }
+    },
+    "securitySchemes": {
+      "oidc": {
+        "type": "openIdConnect",
+        "openIdConnectUrl": "https://id.commons.example/realms/commons/.well-known/openid-configuration",
+        "description": "The platform's OIDC issuer (placeholder URL). Scopes are not used."
+      },
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "The access token from the OIDC issuer."
+      },
+      "service": {
+        "type": "oauth2",
+        "description": "Client credentials, for the platform's calls to the forum.",
+        "flows": {
+          "clientCredentials": {
+            "tokenUrl": "https://id.commons.example/realms/commons/protocol/openid-connect/token",
+            "scopes": {
+              "forum.erase": "Report an erasure to the forum."
+            }
+          }
+        }
+      }
+    }
+  }
+}

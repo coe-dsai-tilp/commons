@@ -3,10 +3,10 @@
 `src/API/api.json` (OpenAPI 3.2.0) is generated from the scripts in
 `docs/notes/tools/`, not edited by hand. Change the generator, rebuild, and run
 the checks. Assumptions and the defects found in the design docs are in
-[api-json-assumptions.md](api-json-assumptions.md).
+[api-audit-log.md](../../archive/docs/api-audit-log.md), Part 2.
 
 The last validation results and the cross-check results are in the
-assumptions note, under "Tools and results" and "Cross-check results". Rebuild
+same part, under "Tools and results" and "Cross-check results". Rebuild
 and recheck after every change to the generator or to `docs/api.md`.
 
 ## Tools and scripts

@@ -91,14 +91,25 @@ Types are indicative. The SQL is in `src/migrations/` (see
 `app_user`. Every table also has `id` (UUID), `created_at` and
 `updated_at`, unless it is append-only (then no `updated_at`).
 
+**`meta` everywhere** _(decided 2026-12-17)_. Every entity also has a `meta`
+column (jsonb, `{}` by default) for minor matters, so developers can move
+while the design is still maturing.
+
+- It is indexed with GIN _(the index type is assumed)_.
+- A field that settles moves to its own column.
+- No secrets. Personal data only if erasure also removes it. On an
+  append-only table it is set at insert _(both assumed)_.
+
 ### User
 
 | Field                 | Type        | Notes                                                        |
 |-----------------------|-------------|--------------------------------------------------------------|
 | `oidc_subject`        | text, unique| Identity from the OIDC provider (decision 3)                 |
 | `legal_name`          | text, null  | The name returned by OIDC, taken at on-boarding. Null until on-boarding finishes. Locked after on-boarding (decision 4). See note 3 |
+| `display_name`        | text        | Mandatory. The name shown to others. 1 to 64 characters _(assumed)_, with at least one letter, so never a number alone: `Alpha123` is allowed, `123` is not. Not unique, not locked. Personal data. See note 5 |
 | `date_of_birth`       | date, null  | Null until on-boarding finishes. Locked after on-boarding (decision 4) |
-| `is_minor`            | boolean, null | Derived from DOB. Null until on-boarding finishes. Recomputed, never hand-set |
+| `is_minor`            | boolean, null | Derived from DOB. Null until on-boarding finishes. Recomputed, never hand-set; the hourly task refreshes it at 18 |
+| `guardian_email`      | text, null  | Required at on-boarding for a minor, to tell the guardian of an enrolment. Personal data |
 | `apaar_abc_id`        | text, null  | Optional (decision 3). Format and validation to confirm. May be set at any time while never set. Changes are allowed until `apaar_locks_at` |
 | `apaar_locks_at`      | timestamptz, null | Set when `apaar_abc_id` is first set: that time plus `onboarding_window`. After it, only the audited admin correction changes the id |
 | `identity_locked_at`  | timestamptz, null | Set when the on-boarding window closes                 |
@@ -106,10 +117,22 @@ Types are indicative. The SQL is in `src/migrations/` (see
 | `onboarding_finished_at` | timestamptz, null | Set when on-boarding is first finished. Null until then. The API shows it as `onboarding.finished` and `onboarding.finished_at` |
 | `email`               | text        | From OIDC. Checked against a configurable pattern (platform setting `email_pattern`). Verified by OIDC `email_verified` _(assumed)_ |
 | `status`              | enum        | active, suspended, erasure_pending, erased _(assumed)_       |
-| `meta`                | jsonb       | Unforeseen metadata. GIN-indexed. See note 4. While an erasure is pending, `meta.erasure_from` holds the status that cancelling restores _(assumed)_ |
+| `meta`                | jsonb       | Unforeseen metadata. GIN-indexed. See note 4. While an erasure is pending, `meta.erasure_from` holds the status that an operator restores if the erasure is stopped _(assumed)_ |
 
 There is **no UIDAI number**, no Aadhaar number and no Aadhaar-derived value
 in any column (decision 3).
+
+**Note 5, `display_name`.** The server makes a friendly default when the User
+row is made, such as `Maverick Manoj`: an adjective and the first given name,
+with matching initials where possible. It comes from the `given_name` claim,
+or else the first word of `name` that is not an initial _(assumed)_. The
+surname is not used when the provider says which part it is. With no usable
+name in Latin script, it is an adjective and an animal, such as `Curious Koel`.
+The adjectives are a short, hand-picked list of kind words. A value over 64
+characters is cut _(assumed)_. The User may shuffle or type their own at
+on-boarding, or change it later, but cannot clear it. The database checks the
+same rule as the API: not null, 1 to 64 characters and at least one letter, in
+any script. Erasure replaces it with `erased user` _(assumed)_.
 
 ### Role grant
 
@@ -182,12 +205,13 @@ Rules:
 | Role | Scope | Permissions |
 |------|-------|-------------|
 | `run_auditor` | platform (default) | `content.read` (`open` Runs) and `preview.read` (`preview` Runs), read-only, within what the Run's access mode allows. Granted to every User at on-boarding, with `granted_by` null. Academic sense: someone who audits a course without credit. No attempts, posts or certificates |
-| `learner` | run | `content.read`, `content.read_enrolled`, `attempt.create`, `post.create`, `certificate.read_own`. A stored grant, created on enrolment and ended on withdrawal. `content.read_enrolled` is held by this role only _(proposed, api.md section 7 item 18)_ |
-| `author` | run, course, org | `run.create` (course or org scope), `run.write`, `repo.read`, `revision.append`, `qb.write`, `run.submit`, `course.update` (course scope) |
+| `learner` | run | `content.read`, `content.read_enrolled`, `attempt.create`, `post.create`, `post.read`, `certificate.read_own`. A stored grant, created on enrolment and ended on withdrawal. `content.read_enrolled` is held by this role only |
+| `author` | run, course, org | `run.create` (course or org scope), `run.write`, `repo.read`, `revision.append`, `qb.write`, `run.submit`, `course.update` (course scope), `post.read`, `note.create` _(assumed)_ |
 | `course_moderator` | run, course, org | everything `author` has, and `run.approve`, `run.reject`, `role.grant:author` and `role.grant:learner` within the scope (confirmed), `role.read` |
-| `forum_moderator` | run, course, org | `post.moderate`, `report.handle` |
+| `forum_moderator` | run, course, org | `post.read`, `post.create`, `post.moderate`, `report.handle`, `infraction.record` |
+| `grievance_officer` | platform, org | `grievance.handle`, checked at the scope the grievance is **against**. An Org officer handles complaints against that Org. Complaints against the platform, or against the officer's own Org, go to a platform officer _(decided 2026-12-15)_ |
 | `org_admin` | org | everything `course_moderator` has, and `course.create`, `role.grant:<role>` (any Org role), `run.takedown`, `run.restore`, `org.update`, `user.read`, `role.read`, `course.update` |
-| `platform_admin` | platform | `setting.update`, `role.update`, `run.takedown` and `run.restore` anywhere (`run.restore` _proposed, api.md section 7 item 22_), `user.suspend`, `user.correct_identity` (audited, with a reason), `user.read`, `role.read`, `role.grant:org_admin`, `role.grant:platform_admin`, `role.grant:privacy_officer`, `role.grant:log_auditor`, `role.grant:unbounded_reader` |
+| `platform_admin` | platform | `setting.update`, `role.update`, `run.takedown` and `run.restore` anywhere (`run.restore` too), `user.suspend`, `user.correct_identity` (audited, with a reason), `user.read`, `role.read`, `note.create` _(assumed)_, `note.read` (oversight, see Notes below), `infraction.record`, `role.grant:org_admin`, `role.grant:platform_admin`, `role.grant:privacy_officer`, `role.grant:log_auditor`, `role.grant:unbounded_reader` |
 | `log_auditor` | platform, org, run | `audit.read` (read-only). Needed for CERT-In log duty. Renamed from `auditor` to avoid confusion with `run_auditor` _(assumed)_ |
 | `privacy_officer` | platform | `consent.read`, `erasure.process`, `incident.manage` (DPDP workflows), `user.read`, `audit.read` |
 | `repo_reader` | run | `repo.read`: read the Run's forge repository and copy it into a new one. Granted by an `org_admin` _(name assumed)_ |
@@ -200,8 +224,37 @@ Rules:
 `certificate.read_own`,
 `attempt.create` (quizzes), `consent.read`, `erasure.process` and
 `incident.manage` (privacy officer workflows), and the forum permissions
-`post.create`, `post.moderate`, `report.handle` (separate service).
+`post.create`, `post.read`, `post.moderate`, `report.handle`, `grievance.handle`,
+`infraction.record`, `note.create`, `note.read` (separate service, which asks
+Core: see [api-internal.md](api-internal.md)). `grievance.create` is not a
+granted permission: every signed-in User may raise a grievance _(decided
+2026-12-15)_. An infraction is not a grievance. The User gets a Notice and may
+appeal, and the appeal is a grievance handled by someone other than the person
+who recorded it.
 `role.update` also covers creating a role (`POST /roles`) _(assumed)_.
+
+**Notes** _(decided 2026-12-15)_. A note and its conversation belong to the
+team the author chooses. These are rules on one note, not role grants, so
+they are not in the Role table:
+
+| Action | Who | When |
+|--------|-----|------|
+| `note.read` | The author and the audience | While in the audience |
+| `note.reply` | The author and the audience | While in the audience and the note is open |
+| `note.write` (edit the note) | The author | Within the edit window |
+| Edit a reply | The author of that reply | Within the edit window |
+
+- The edit window is 5 minutes from creation, a setting. The database checks
+  it with its own clock. After it, a correction is a new reply. An edited
+  text shows that it was edited, and no earlier version is kept _(assumed)_.
+- Hiding by a moderator and erasure under data protection law are not edits by
+  the author, so the window does not limit them _(assumed)_.
+- Creating a note needs a scoped permission, `note.create`, because there is no
+  note yet _(assumed)_.
+- `platform_admin` keeps `note.read` on any note for oversight, and each such
+  read is audited _(assumed)_.
+- Open: whether the audience is named people, roles or both; who may change
+  it; and whether discussion posts follow the same window.
 
 Not roles: public certificate verification (unauthenticated, future) and
 machine access for workers and graders (IAM, not application roles). Future:
@@ -233,9 +286,17 @@ only _(assumed)_.
 | Field          | Type        | Notes                                                    |
 |----------------|-------------|----------------------------------------------------------|
 | `user_id`      | FK User     |                                                          |
-| `kind`         | enum        | consent, run, account, incident _(assumed)_              |
+| `kind`         | enum        | consent, run, account, incident, forum _(assumed)_. `forum`: a forum service event, sent through `POST /internal/notices` ([api-internal.md](api-internal.md)) |
 | `text`         | text        | Plain text, no personal data beyond what the User owns   |
 | `read_at`      | timestamptz, null | Set when the User marks it read                    |
+| `link`         | text, null  | Where to read more, such as a forum thread _(assumed)_   |
+
+**Producers** _(decided 2026-12-16)_. Which events make a Notice, and the
+`notice.fanout` Job for many recipients, are in [api.md](api.md) section 3.
+
+**Delivery** _(decided 2026-12-16)_. Notices come from the platform. The view in
+the app is enough, unless email is required. Then it is sent from a `noreply`
+address. The guardian of a minor has no login, so their message needs email.
 
 Not append-only (`read_at` changes), but `updated_at` is not needed. Rows are
 erased with the User _(assumed)_.
@@ -487,16 +548,16 @@ shape for later. See [future.md](future.md).
 | `user_id`        | FK User   |                                                             |
 | `run_id`         | FK Run    | Unique with `user_id`                                       |
 | `joined_rev`     | int       | Revision current when the learner joined. Informational. Learners are served `current_rev` |
-| `status`         | enum      | enrolled, completed (all items not hidden are done; it stays), withdrawn, removed |
+| `status`         | enum      | enrolled, completed (set by the system when all items not hidden are done, or by the learner; it stays), certified (a certificate is issued), withdrawn (also called abandoned), removed. See api.md section 5.7 |
 | `enrolled_at`    | timestamptz |                                                           |
 | `source`         | enum      | self, hei, admin _(assumed)_. `admin` when a `learner` grant is made through the API by someone else |
 
 `(user_id, run_id)` is unique, so a User has at most one Enrolment per Run. A
 `withdrawn` or `removed` Enrolment is reactivated on a new enrolment: the same
-row goes back to `enrolled` and keeps its progress _(proposed, api.md section
-7 item 21)_. A `learner` grant made by a moderator creates or reactivates the
-Enrolment with `source` `admin`, outside the window and `capacity`. A minor
-cannot enrol by either path until the guardian model exists.
+row goes back to `enrolled` and keeps its progress (api.md section
+7 item 21). A `learner` grant made by a moderator creates or reactivates the
+Enrolment with `source` `admin`, outside the window and `capacity`. Every change is audited. A minor
+may enrol by either path, and the guardian is told (api.md section 7 item 20).
 
 ### Attempt and Progress
 
@@ -530,6 +591,13 @@ The legal name comes from the locked User record.
 > `report`, the `forum_moderator` role and the `post.*` and `report.*`
 > permissions are kept here only as the intended shape for that service.
 
+The forum's database, API and UI are designed in [forum/](forum/README.md).
+
+**The platform UI only links to it** _(decided 2026-12-15)_. It has no forum,
+report or grievance screens of its own, only three links out: discussion,
+content problem report and grievance _(which three, assumed)_. Reports on posts
+are made inside the forum.
+
 **One forum service for four cases** _(decided 2026-12-11)_: discussion posts,
 reports on posts, content problem reports (scenario 10) and grievances
 (scenario 07). They share one shape: a thread with replies, a type, a status,
@@ -547,7 +615,7 @@ Security breach incidents (scenario 09) are **not** in the forum. The forum may
 be what was breached, and Users do not open or reply to incidents. They are
 tracked in a private ticket tracker, and affected Users are told by Notice.
 
-The forum will probably need a self-chosen `display_name`, so that learners,
+The forum shows the User's `display_name` (see User), so that learners,
 minors especially, do not post under their legal names _(assumed)_. The two
 tables below predate this decision and cover only posts and reports.
 
@@ -590,7 +658,7 @@ append-only. Rows are deleted after 30 days _(assumed)_.
 | Field        | Type          | Notes                                                  |
 |--------------|---------------|--------------------------------------------------------|
 | `id`         | uuid          |                                                        |
-| `kind`       | text          | One of `revision.build`, `qb.build`, `run.purge`, `run.rebuild_public`, `repo.create`, `repo.sync_access`, `run.status_move`, `certificate.issue`, `user.erasure`, `system.identity_lock`. The same enum as api.md section 3 |
+| `kind`       | text          | One of `revision.build`, `qb.build`, `run.purge`, `run.rebuild_public`, `repo.create`, `repo.sync_access`, `run.status_move`, `certificate.issue`, `user.erasure`, `system.identity_lock`, `notice.fanout`. The same enum as api.md section 3 |
 | `status`     | text          | `queued`, `processing`, `succeeded`, `failed`          |
 | `created_by` | FK User, null | Null for system jobs                                   |
 | `run_id`     | FK Run, null  | Null for question-bank and system jobs                 |
@@ -658,13 +726,38 @@ Stored results for the `Idempotency-Key` header (api.md, Retries).
 _(assumed; legal to confirm against CERT-In and the DPDP Rules)_. See
 [conduct-migrations.md](conduct-migrations.md), Retention and cleanup.
 
+### pii_archive (append-only)
+
+_(decided 2026-12-15; legal advice later)_ The nature of the business needs
+personal data kept for long, possibly for good. This table maps the opaque actor
+key in audit events to the person, so old events stay attributable after the
+User row is scrubbed. Name and fields _(assumed)_.
+
+| Field           | Type        | Notes                                   |
+|-----------------|-------------|-----------------------------------------|
+| `actor_user_id` | UUID        | The User id, as used in `audit_event`. No foreign key, so the archive can be moved out of this database |
+| `oidc_subject`  | text        |                                         |
+| `legal_name`    | text, null  |                                         |
+| `date_of_birth` | date, null  |                                         |
+| `email`         | text        |                                         |
+| `apaar_abc_id`  | text, null  |                                         |
+| `display_name`  | text        |                                         |
+| `captured_at`   | timestamptz | A new row each time any value changes, so history is kept |
+
+A dedicated **data archival service**, separate from the API, runs periodically
+(daily _(assumed)_) and appends the changed values. The `user.erasure` Job
+writes a last row before it scrubs the User, so nothing is lost between runs.
+The application role can neither read nor change the table. Reading it is an
+owner task, done on a lawful request _(assumed)_. Retention has no end until
+legal advice sets one.
+
 ### platform_setting
 
 Platform-admin settings that we expect to change, held as data.
 
 | Field          | Type        | Notes                                                      |
 |----------------|-------------|------------------------------------------------------------|
-| `key`          | text, unique| For example `item_id_format`, `email_pattern`, `onboarding_window`, `upload_max_bytes`, `upload_part_size`, `upload_expiry`, `page_size_max`, `reserved_slugs`, `anonymous_result_cap`, `signed_in_result_cap`, `unbounded_max_age`, `repo_ssh_url_base`, `consent_notices` _(assumed: the current notice per consent purpose)_ |
+| `key`          | text, unique| For example `item_id_format`, `email_pattern`, `onboarding_window`, `erasure_grace_period`, `upload_max_bytes`, `upload_part_size`, `upload_expiry`, `page_size_max`, `reserved_slugs`, `anonymous_result_cap`, `signed_in_result_cap`, `unbounded_max_age`, `repo_ssh_url_base`, `consent_notices` _(assumed: the current notice per consent purpose)_ |
 | `value`        | jsonb       | For example `{"widths": [3, 3, 2], "radix": 16}`. `email_pattern` is one platform-wide pattern. For a few Orgs, join their patterns with `|` |
 | `updated_by`   | FK User     | A platform admin                                           |
 
@@ -791,8 +884,10 @@ Carried over from v1.
   deleted, because a later audit may show malicious behaviour: status becomes
   `erased`, personal fields are scrubbed, and `oidc_subject` stays
   _(decided in review; needs legal review under DPDP)_. Keep AuditEvent rows for the
-  retention period with `actor_user_id` as an opaque key _(assumed)_. After
-  retention, purge. Needs legal review.
+  retention period with `actor_user_id` as an opaque key _(assumed)_. Needs
+  legal review.
+- Erasure scrubs the live records only. The personal data stays in
+  `pii_archive` (see above) _(decided 2026-12-15; legal advice later)_.
 - Forum posts by an erased user are anonymised, not deleted _(assumed)_.
 - Certificates keep `serial`, `signature` and `status` so they stay verifiable.
 
@@ -857,6 +952,9 @@ Carried over from v1.
 - **Quiz:** not in scope now. Only the question bank.
 - **Role list:** see Role.
 - **Setting `onboarding_window`:** ISO 8601 duration, default `P7D`. Applies to Users who first log in after a change.
+- **Setting `erasure_grace_period`** _(decided 2026-12-17)_: ISO 8601 duration,
+  default `P7D` _(assumed)_. A platform admin may change it. It applies to
+  erasures requested after the change _(assumed)_.
 
 - **Learner grant:** stored. On-boarding default is `run_auditor`.
 - **`course_moderator` grants `author`:** confirmed.
@@ -883,16 +981,9 @@ Carried over from v1.
 
 ## Proposed in the API review (2026-12-10)
 
-Not decided. Each is a point in [api.md](api.md) section 7, and is mirrored
-above.
+The points of this review in [api.md](api.md) section 7 are decided
+(2026-12-16) and mirrored above.
 
-- **`content.read_enrolled`** (item 18): a new permission, held by `learner`
-  only. Unused permissions are reserved for future scope (see Role).
-- **Learner grants and Enrolments** (items 20, 21): a `learner` grant made
-  through the API creates or reactivates the Enrolment (`source` `admin`). A
-  `withdrawn` or `removed` Enrolment is reactivated on re-enrolment. Minors
-  are refused.
-- **`run.restore` for `platform_admin`** (item 22).
 - **New or changed fields** (mechanical, from the same review):
   `user.onboarding_finished_at`, the `notice` table, the consent `purpose`
   enum, `upload.size_bytes` as bigint, `run.current_rev` and the Run dates

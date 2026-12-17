@@ -67,11 +67,9 @@ D2, so every option except ASCII and Mermaid needs a committed SVG/PNG.
 
 ### Scope and ownership
 
-- The Svelte app lives in a **separate repo**, built from scratch. Another
-  session owns UI development.
-- This repo only provides the overview and these conduct principles.
-  Cross-session messaging carries the rest.
-- Stub data and component layout rules apply in that repo, not here.
+- The Svelte app lives in this repo, in `src/ui/`. It is a prototype on stub
+  data, used to align teams.
+- Stub data and component layout rules apply to `src/ui/`.
 
 ### Wireframe fallback defaults
 
@@ -84,6 +82,6 @@ D2, so every option except ASCII and Mermaid needs a committed SVG/PNG.
 ## Resolved questions
 
 1. Preview provider: none for now. Local `make docs`; snapshots as images.
-2. Svelte app location: separate repo, separate session.
+2. Svelte app location: `src/ui/` in this repo _(revised 2026-12-15)_.
 3. Playwright screenshot script: no. The prompting user supplies snapshots.
 4. ASCII sketches: keep, for historical significance.

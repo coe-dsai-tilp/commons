@@ -1,9 +1,14 @@
 # API completeness audit
 
+**Obsolete (2026-12-16).** Do not update this file. It is merged into
+[api-audit-log.md](../../archive/docs/api-audit-log.md#part-1-api-completeness-audit).
+
 Date: 2026-12-11. Line numbers refer to commit `98df98a`.
 
 **Decided after the audit** (api.md section 7 points 28 to 32): C-02, C-03,
-C-04, C-10 to C-13 and C-17. C-01 is future work. The rest are open. The text
+C-04, C-10 to C-13 and C-17. C-01 is future work. C-20 is decided
+(2026-12-15): the hourly task refreshes `is_minor`
+([conduct-migrations.md](../conduct-migrations.md)). The rest are open. The text
 below is as audited.
 
 This note asks one question: can every actor carry out every scenario and

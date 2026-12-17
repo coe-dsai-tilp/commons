@@ -1,5 +1,8 @@
 # api.json: assumptions and doc defects
 
+**Obsolete (2026-12-16).** Do not update this file. It is merged into
+[api-audit-log.md](../../archive/docs/api-audit-log.md#part-2-apijson-assumptions-and-doc-defects).
+
 Notes on `src/API/api.json`, the OpenAPI 3.2 description of the API.
 `docs/api.md` is the authority for the API and `docs/data-model.md` for
 entity fields. Choices that neither doc settles are marked _(assumed)_.
