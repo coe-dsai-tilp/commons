@@ -1,0 +1,198 @@
+# Four instances, no key pair, no SSH port open. Administration is SSM: the
+# session is audited, needs no inbound rule, and there is no key to lose.
+
+data "aws_ami" "al2023" {
+  most_recent = true
+  owners      = ["amazon"]
+
+  filter {
+    name   = "name"
+    values = ["al2023-ami-2023.*-kernel-6.1-arm64"]
+  }
+
+  filter {
+    name   = "architecture"
+    values = ["arm64"]
+  }
+
+  filter {
+    name   = "virtualization-type"
+    values = ["hvm"]
+  }
+}
+
+locals {
+  user_data = {
+    edge = templatefile("${path.module}/user_data.sh.tftpl", {
+      role           = "edge"
+      region         = var.region
+      queue_url      = ""
+      bucket_uploads = ""
+      bucket_content = var.bucket_content_id
+      bucket_forum   = ""
+      bucket_archive = ""
+    })
+    api = templatefile("${path.module}/user_data.sh.tftpl", {
+      role           = "api"
+      region         = var.region
+      queue_url      = ""
+      bucket_uploads = var.bucket_uploads_id
+      bucket_content = var.bucket_content_id
+      bucket_forum   = ""
+      bucket_archive = ""
+    })
+    worker = templatefile("${path.module}/user_data.sh.tftpl", {
+      role           = "worker"
+      region         = var.region
+      queue_url      = var.queue_url
+      bucket_uploads = var.bucket_uploads_id
+      bucket_content = var.bucket_content_id
+      bucket_forum   = var.bucket_forum_id
+      bucket_archive = ""
+    })
+    forum = templatefile("${path.module}/user_data.sh.tftpl", {
+      role           = "forum"
+      region         = var.region
+      queue_url      = ""
+      bucket_uploads = ""
+      bucket_content = ""
+      bucket_forum   = var.bucket_forum_id
+      bucket_archive = ""
+    })
+  }
+}
+
+resource "aws_instance" "edge" {
+  ami                    = data.aws_ami.al2023.id
+  instance_type          = var.instance_type_edge
+  subnet_id              = var.public_subnet_id
+  vpc_security_group_ids = [var.edge_security_group_id]
+  iam_instance_profile   = aws_iam_instance_profile.service["edge"].name
+  user_data              = local.user_data["edge"]
+
+  associate_public_ip_address = false
+
+  metadata_options {
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 2
+  }
+
+  root_block_device {
+    volume_type = "gp3"
+    volume_size = var.root_volume_size_gb
+    encrypted   = true
+  }
+
+  tags = merge(var.tags, { Name = "${var.name}-edge", Role = "edge" })
+}
+
+resource "aws_eip" "edge" {
+  domain = "vpc"
+
+  tags = merge(var.tags, { Name = "${var.name}-edge" })
+}
+
+resource "aws_eip_association" "edge" {
+  instance_id   = aws_instance.edge.id
+  allocation_id = aws_eip.edge.id
+}
+
+resource "aws_instance" "api" {
+  ami                    = data.aws_ami.al2023.id
+  instance_type          = var.instance_type_api
+  subnet_id              = var.private_subnet_ids[0]
+  vpc_security_group_ids = [var.api_security_group_id]
+  iam_instance_profile   = aws_iam_instance_profile.service["api"].name
+  user_data              = local.user_data["api"]
+
+  metadata_options {
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 2
+  }
+
+  root_block_device {
+    volume_type = "gp3"
+    volume_size = var.root_volume_size_gb
+    encrypted   = true
+  }
+
+  tags = merge(var.tags, { Name = "${var.name}-api", Role = "api" })
+}
+
+resource "aws_instance" "worker" {
+  ami                    = data.aws_ami.al2023.id
+  instance_type          = var.instance_type_worker
+  subnet_id              = var.private_subnet_ids[0]
+  vpc_security_group_ids = [var.worker_security_group_id]
+  iam_instance_profile   = aws_iam_instance_profile.service["worker"].name
+  user_data              = local.user_data["worker"]
+
+  metadata_options {
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 2
+  }
+
+  root_block_device {
+    volume_type = "gp3"
+    volume_size = var.root_volume_size_gb
+    encrypted   = true
+  }
+
+  tags = merge(var.tags, { Name = "${var.name}-worker", Role = "worker" })
+}
+
+resource "aws_instance" "forum" {
+  count = var.enable_forum ? 1 : 0
+
+  ami                    = data.aws_ami.al2023.id
+  instance_type          = var.instance_type_forum
+  subnet_id              = var.private_subnet_ids[1 % length(var.private_subnet_ids)]
+  vpc_security_group_ids = [var.forum_security_group_id]
+  iam_instance_profile   = aws_iam_instance_profile.service["forum"].name
+  user_data              = local.user_data["forum"]
+
+  metadata_options {
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 2
+  }
+
+  root_block_device {
+    volume_type = "gp3"
+    volume_size = var.root_volume_size_gb
+    encrypted   = true
+  }
+
+  tags = merge(var.tags, { Name = "${var.name}-forum", Role = "forum" })
+}
+
+# --- Alarms ----------------------------------------------------------------
+
+resource "aws_cloudwatch_metric_alarm" "status_check" {
+  for_each = {
+    edge   = aws_instance.edge.id
+    api    = aws_instance.api.id
+    worker = aws_instance.worker.id
+  }
+
+  alarm_name          = "${var.name}-${each.key}-status-check"
+  alarm_description   = "Instance status check failing on ${each.key}. Reboot it, or replace it and let the deploy reinstall."
+  namespace           = "AWS/EC2"
+  metric_name         = "StatusCheckFailed"
+  statistic           = "Maximum"
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = 0
+  evaluation_periods  = 2
+  period              = 60
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = var.alarm_actions
+
+  dimensions = {
+    InstanceId = each.value
+  }
+
+  tags = var.tags
+}
