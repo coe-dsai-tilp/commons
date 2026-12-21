@@ -1,0 +1,9 @@
+output "bucket_uploads_id" { value = aws_s3_bucket.uploads.id }
+output "bucket_uploads_arn" { value = aws_s3_bucket.uploads.arn }
+output "bucket_content_id" { value = aws_s3_bucket.content.id }
+output "bucket_content_arn" { value = aws_s3_bucket.content.arn }
+output "bucket_forum_id" { value = aws_s3_bucket.forum.id }
+output "bucket_forum_arn" { value = aws_s3_bucket.forum.arn }
+output "bucket_archive_id" { value = aws_s3_bucket.archive.id }
+output "bucket_archive_arn" { value = aws_s3_bucket.archive.arn }
+output "kms_key_arn" { value = aws_kms_key.s3.arn }

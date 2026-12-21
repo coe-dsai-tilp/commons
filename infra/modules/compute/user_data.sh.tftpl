@@ -1,0 +1,25 @@
+#!/bin/bash
+# First boot only. Installs nothing and holds no secret: the service reads its
+# database login from Secrets Manager at start, and this file only records the
+# non-secret configuration every process needs.
+set -euo pipefail
+
+install -d -m 0755 /etc/commons
+install -d -m 0750 /var/lib/commons
+
+cat >/etc/commons/platform.env <<'ENVEOF'
+ROLE=${role}
+AWS_REGION=${region}
+QUEUE_URL=${queue_url}
+BUCKET_UPLOADS=${bucket_uploads}
+BUCKET_CONTENT=${bucket_content}
+BUCKET_FORUM=${bucket_forum}
+BUCKET_ARCHIVE=${bucket_archive}
+TZ=Asia/Kolkata
+ENVEOF
+
+chmod 0644 /etc/commons/platform.env
+ln -sf /usr/share/zoneinfo/Asia/Kolkata /etc/localtime || true
+
+echo "${role}" >/etc/commons/role
+date -u +%Y-%m-%dT%H:%M:%SZ >/etc/commons/provisioned_at

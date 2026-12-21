@@ -1,0 +1,45 @@
+# Copy to terraform.tfvars and edit. Nothing secret goes in this file.
+
+aws_region  = "ap-south-1"
+project     = "commons"
+environment = "pilot"
+
+# Two AZs is the minimum for an RDS subnet group.
+availability_zone_count = 2
+
+# One NAT gateway keeps the bill down. Set false before anything that must
+# survive an AZ failure: with one NAT, an AZ outage takes outbound traffic with
+# it.
+single_nat_gateway = true
+
+# --- Edge ------------------------------------------------------------------
+#
+# The origin is reachable only from these ranges. Refresh them from
+# https://www.cloudflare.com/ips-v4 before a production apply; they change.
+# edge_allow_cidrs = [ "173.245.48.0/20", ... ]   # default is the current list
+
+# --- Database --------------------------------------------------------------
+#
+# Multi-AZ is off for the pilot. Turn it on before real learners.
+db_multi_az              = false
+db_instance_class        = "db.t4g.medium"
+db_backup_retention_days = 7
+db_deletion_protection   = true
+
+# --- Compute ---------------------------------------------------------------
+
+instance_type_edge   = "t4g.small"
+instance_type_api    = "t4g.small"
+instance_type_worker = "t4g.medium"
+enable_forum         = true
+
+# --- Migration gate --------------------------------------------------------
+#
+# The image that carries dbmate, the migrations and src/bootstrap. Leave empty
+# until the first image is pushed; the gate refuses to run without it.
+container_image = ""
+
+# The first platform admin. Set both, run the gate once, then clear them: the
+# bootstrap is idempotent and does nothing once an admin exists.
+platform_admin_oidc_subject = ""
+platform_admin_email        = ""
