@@ -110,11 +110,18 @@ data "aws_iam_policy_document" "api" {
     resources = [var.bucket_uploads_arn]
   }
 
+  # Finding X8: this used to grant s3:GetObject on the whole content bucket,
+  # which contradicted the line above and let a compromised API read gated
+  # course files. docs/architecture.md says the API returns the S3 key and never
+  # reads the bytes, and nothing in docs/api-internal.md gives the API a content
+  # read. So it lists keys and nothing more. If the API turns out to need a
+  # HeadObject existence check, that needs s3:GetObject on the single prefix it
+  # checks, not on the bucket.
   statement {
-    sid       = "ReadContentKeys"
+    sid       = "ListContentKeys"
     effect    = "Allow"
-    actions   = ["s3:GetObject", "s3:ListBucket"]
-    resources = [var.bucket_content_arn, "${var.bucket_content_arn}/*"]
+    actions   = ["s3:ListBucket"]
+    resources = [var.bucket_content_arn]
   }
 
   statement {
