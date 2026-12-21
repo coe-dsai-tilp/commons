@@ -107,6 +107,8 @@ Ordered by severity, then number.
 
 > BVR:
 
+> HARSH/RIYA (2026-12-21): Implemented as option 1 in `modules/network/main.tf`: explicit egress per group, the edge to the API on 8080 and the forum on 8081, api/worker/forum to the db group on 5432, 443 to the S3 managed prefix list, 443 to the internet through the NAT, and DNS to the VPC resolver. Nothing else. Recorded as decision D19 and marked there as implemented pending your approval, because X1 has no decision line. Two connections we did not open, which need a decision: the forum calling the API, and the API calling the forum (`docs/api-internal.md` sections 1 and 5). The forum cannot work without them, and `docs/architecture.md` does not list them.
+
 ### X2. The origin is locked by IP only
 
 **Severity:** High  
@@ -121,6 +123,8 @@ Ordered by severity, then number.
 3. Accept IP only for the pilot, and write it down.
 
 > BVR (Decision): Option 3.
+
+> HARSH/RIYA (2026-12-21): Recorded in `infra/README.md` under Accepted risks, with the Host-header consequence spelled out, and the nginx default server that drops unknown Hosts noted there as the cheap mitigation. Nothing in Terraform changed: the 443 rule was already the IP allowlist.
 
 ### X3. Cloudflare Logpush cannot write to the archive bucket
 
@@ -137,6 +141,8 @@ Ordered by severity, then number.
 
 > BVR (Decision): Option 1. 
 
+> HARSH/RIYA (2026-12-21): Built. A separate `logpush` bucket, SSE-S3, TLS only, versioned, with the archive lifecycle (Glacier IR at 90 days, seven years), and a policy whose only allowed writer is the role named in `logpush_role_arns`. That variable is empty by default, so the bucket exists and accepts nothing until the Cloudflare role is created and its ARN supplied. Decision D17.
+
 ### X4. Port 80 is open to the world by default
 
 **Severity:** Medium  
@@ -151,6 +157,8 @@ Ordered by severity, then number.
 3. Keep it open and write it down.
 
 > BVR: @Harsh/Riya: Is this intended?
+
+> HARSH/RIYA (2026-12-21): It was not intended, it was the ACME path. Taken as option 1: `edge_allow_http` now defaults to false, the certificate is issued by DNS-01, and Cloudflare answers the HTTP to HTTPS redirect. That also settles Q3. The cost is a DNS API token to hold and rotate; the alternative kept port 80 open to the whole internet, which the table says is not there. Decision D16.
 
 ### X5. The database is RDS, not a server in the EC2 group
 
@@ -169,6 +177,8 @@ Ordered by severity, then number.
 > decision?  Also consider the relative cost: at what
 > load do you break even?
 
+> HARSH/RIYA (2026-12-21): Rationale: PITR, automated backups, patch windows, and a restore path that does not depend on a script we wrote and never ran. On a server we run, the same thing is a timer, a WAL archive, a restore script and a drill, and the review's own finding was that nobody had written the first three. Break-even, honestly: at the pilot's size the RDS premium is a small monthly number and self-hosting costs hours of attention every month, so it does not break even on price at any pilot load. It inverts only at a scale where someone is paid to run Postgres anyway, and that is the point to revisit it, not a load figure we can defend today. Two numbers we are deliberately not quoting from memory: the instance-hour difference and the storage delta. Both need the price list before anyone repeats them.
+
 ### X6. Backups do not go to the private storage bucket
 
 **Severity:** Medium  
@@ -185,6 +195,8 @@ Ordered by severity, then number.
 > BVR: @Harsh/Riya: With a self hosted PGSQL, this
 > would be just another systemd.timer or cronjob?
 
+> HARSH/RIYA (2026-12-21): Yes, and that is the cost. A systemd timer running pg_dump gives periodic dumps and nothing else: no point in time, no WAL, no verification, no copy off the box. Matching the seven-day PITR in D9 means a timer for the base backup, continuous WAL archiving, a retention pruner, a restore script that has actually been run, and an alarm for when archiving stops. Four moving parts and someone who notices when they break, against one setting on RDS.
+
 ### X7. Cloudflare does not read the public prefix. The edge serves it.
 
 **Severity:** Medium  
@@ -200,6 +212,8 @@ Ordered by severity, then number.
 
 > BVR (Decision): Option 1.
 
+> HARSH/RIYA (2026-12-21): Accepted, and recorded twice: `infra/README.md` under Accepted risks, and `docs/decisions.md` D5 with the date. `docs/architecture.md` stays as the design intent per X10, so the amendment lives in `infra/` rather than in the design document.
+
 ### X8. The API role can read every content object
 
 **Severity:** Medium  
@@ -213,6 +227,8 @@ Ordered by severity, then number.
 2. Keep it and record the reason.
 
 > BVR: @Harsh/Riya: This needs to be investigated further.
+
+> HARSH/RIYA (2026-12-21): Investigated. `docs/architecture.md` (the gated-file row) says the API returns the S3 key and never reads the bytes, and `docs/api-internal.md` gives the API no content read: the content host asks the API whether a file may be served, then streams it itself. Nothing in the tree needs `GetObject` on content. Removed: the statement is now `ListContentKeys`, `s3:ListBucket` on the bucket only. If the API later needs an existence check, `HeadObject` needs `GetObject` on the one prefix, not on the bucket. Decision D21.
 
 ### X9. SSM access has two missing prerequisites
 
@@ -239,6 +255,8 @@ Ordered by severity, then number.
 > BVR:
 
 ### X10. The diagram is out of date
+> HARSH/RIYA (2026-12-21): Built, option 1. The compute module creates a Session-type preferences document, `${name}-session-preferences`, streaming to `/aws/ssm/${name}/sessions` with a year of retention, plus the output that names it. Administrators have to pass `--document-name` or the session uses the AWS-managed default and is not logged; that is in `docs/deploy.md`. No instance permission was added, because the SSM service writes the log, not the instance, and `AmazonSSMManagedInstanceCore` already covers registration. Outbound 443 comes with X1. Not done: a customer-managed key on the log group, which would need a key policy for the SSM service. Decision D20.
+
 
 **Severity:** Low  
 **Diagram:** whole  
@@ -252,6 +270,8 @@ Ordered by severity, then number.
 
 > BVR (Decision): Leave the diagram as the design
 > intent, and record what is built, alongside.
+
+> HARSH/RIYA (2026-12-21): Recorded in `infra/README.md`, in the section named after this finding, listing the four hosts, the NAT gateway, the gateway endpoint, flow logs, two keys, the alarm topic, the queue and dead-letter queue, the two SSM documents and the two log buckets. `docs/architecture.md` is unchanged.
 
 ### X11. The CI workflow is in the wrong place
 
@@ -267,6 +287,8 @@ Ordered by severity, then number.
 
 > BVR (Decision): Option 2.
 
+> HARSH/RIYA (2026-12-21): Left where it is. Noted in `infra/README.md` so nobody expects it to run, and so it starts working unchanged if `infra/` ever becomes its own repository.
+
 ### X12. Statements in the tree's own docs are stale
 
 **Severity:** Low  
@@ -280,6 +302,8 @@ Ordered by severity, then number.
 2. Leave.
 
 > BVR: @Harsh/Riya: For you.
+
+> HARSH/RIYA (2026-12-21): Fixed in `infra/docs/review-findings.md` and `infra/README.md`: the SNS claim (the alerts module creates the topic and `alarm_actions` defaults to it, so the email subscription is the optional part), the access-log destination, the CI line, the bucket count and the decision count. The two repositories the README names are external to this one, and it now says so.
 
 ### X13. Metadata hop limit is 2 on every host
 
@@ -317,6 +341,8 @@ Ordered by severity, then number.
 > BVR (Decision): Option 1.
 
 ## 3. Open questions
+> HARSH/RIYA (2026-12-21): Built. An `access-logs` bucket, SSE-S3, endpoint-only for object operations plus the log delivery service, with the archive lifecycle; the uploads, content and forum buckets log there; `archive` keeps SSE-KMS and the log-delivery statement is gone from the key policy. Decision D18. Not done: an alarm for when delivery stops.
+
 
 Some come from the tree's own docs. Some come from `architecture.md`, which lists five of its own at the end. Where it does, the question says so.
 
@@ -325,6 +351,8 @@ Some come from the tree's own docs. Some come from `architecture.md`, which list
 `architecture.md` open question: nginx or Caddy. The tree does not choose. The user data installs nothing, so the edge runs nothing today. Needed: virtual hosts for the API, content and forum, the internal-auth subrequest for gated files, the client IP header, rate limits and cache rules.
 
 > BVR (decision): nginx
+
+> HARSH/RIYA (2026-12-21): nginx. The configuration itself is not in this tree yet, and who writes it is still open. Our answer to that is the application's repository, next to the vhosts it serves, not Terraform.
 
 > CLAUDE (2026-12-21): **Partly answered.** nginx is chosen. Still open: who writes the nginx config, and where it lives. The tree installs nothing yet. With X2 decided as IP only, the config needs no client-certificate or secret-header check. It still needs the vhosts, the gated-file subrequest, the client IP header, rate limits and cache rules listed above.
 
@@ -344,6 +372,8 @@ The frozen decision asks for a publicly trusted certificate (ACME), not only a C
 
 > CLAUDE (2026-12-21): **Still open.** It waits on X4 (port 80), which you passed to @Harsh/Riya. nginx is now chosen, so the client is a certbot or acme.sh style tool. The choice between http-01 and DNS-01 is the X4 choice.
 
+> HARSH/RIYA (2026-12-21): Settled with X4: DNS-01, so the origin never needs port 80. acme.sh or certbot with a DNS API token on the edge, and the token is the new secret to hold and rotate.
+
 ### Q4. What outbound access do the servers need?
 
 `architecture.md` open question 2, and X1. A first list from the tree and the docs:
@@ -360,6 +390,8 @@ Which of these go through the NAT, which through endpoints, and is there a desti
 
 > CLAUDE (2026-12-21): **Still open.** It waits on X1 (no decision yet). From X9: SSM needs outbound 443 only and no inbound port. Add the ACME endpoint (Q3) and Logpush-unrelated destinations to the list once X4 is decided.
 
+> HARSH/RIYA (2026-12-21): As built: SSM, Secrets Manager, SQS, CloudWatch, KMS, the identity broker, the CA and OS package updates go out on 443 through the NAT. S3 goes to the managed prefix list through the gateway endpoint, so it never touches the NAT. DNS goes to the VPC resolver only. No destination allowlist: maintaining S3, SSM and package-mirror ranges is a bigger change than the pilot justifies. Interface endpoints stay off per D7.
+
 ### Q5. Where do application and proxy logs go?
 
 `architecture.md` open question 3. The tree attaches the CloudWatch agent policy, but has no agent configuration, no application log group and no retention for application logs. Flow logs (one year, CloudWatch) and S3 access logs (archive bucket) exist. Edge logs depend on X3. The design wants logs in India for a stated period, and a 3-2-1 copy (decision 10, later).
@@ -367,6 +399,8 @@ Which of these go through the NAT, which through endpoints, and is there a desti
 > BVR:
 
 > CLAUDE (2026-12-21): **Partly answered.** Decided: Logpush gets its own logs bucket (X3, option 1), and S3 access logs get their own SSE-S3 destination bucket (X14, option 1). Unclear: are those two the same bucket? One bucket cannot serve both, since Logpush writes from outside the VPC endpoint and the access-log bucket is endpoint-only. I assume two. Still open: nginx and application log destination, the CloudWatch agent config, retention for each, and the 3-2-1 copy.
+
+> HARSH/RIYA (2026-12-21): Two buckets, as assumed: `access-logs` (SSE-S3, endpoint-only plus the log delivery service) and `logpush` (SSE-S3, Cloudflare's role only). Unchanged by us and still open: where nginx and application logs go, the CloudWatch agent configuration, retention per stream, and the 3-2-1 copy.
 
 ### Q6. Where does the identity broker run?
 
