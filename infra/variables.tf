@@ -107,13 +107,21 @@ variable "edge_allow_cidrs" {
 }
 
 variable "edge_allow_http" {
-  description = "Allow port 80 to the origin, for ACME http-01 certificate issuance and HTTP to HTTPS redirects."
+  description = "Allow port 80 to the origin. Off by default: the certificate is issued by DNS-01 and Cloudflare does the HTTP to HTTPS redirect, so the origin needs no port 80 at all. See decision D16 and finding X4. Turning this on opens 80 to the whole internet for ACME http-01."
   type        = bool
-  default     = true
+  default     = false
 }
 
 variable "admin_allow_cidrs" {
   description = "CIDRs allowed to reach the edge over SSH. Empty means no SSH at all, which is the design: administration goes through SSM."
+  type        = list(string)
+  default     = []
+}
+
+# --- Storage ---------------------------------------------------------------
+
+variable "logpush_role_arns" {
+  description = "IAM role ARNs that Cloudflare Logpush assumes to write edge logs into the logpush bucket. Empty means no Logpush job is wired: the bucket takes no writes. See decision D17."
   type        = list(string)
   default     = []
 }
