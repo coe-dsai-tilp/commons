@@ -1546,3 +1546,373 @@ defect, noted for the record.
 - 75 operationIds, all unique and lowerCamelCase. 1449 `$ref`s, 0 unresolved. 0 components unreachable from the paths. _(assumed)_
 - 919 examples (request, response, problem and parameter) validate against their schemas with format checks. The 19 schema-level `examples` also validate. _(assumed)_
 - Counts: 61 paths, 75 operations, 152 schemas, 17 tags, 20 responses, 41 parameters, 7 headers, 16 examples, 2 security schemes. _(assumed)_
+
+## Part 3. Implementation audit of the Go API (`../api`)
+
+Added 2026-12-21. The file already held Parts 1 and 2 (the spec audit), so this
+audit is appended as Part 3 and nothing above it was changed.
+
+### Scope and method
+
+- Target: `/home/bvraghav/src/tilp/api`, branch `develop`, HEAD `81bf883`.
+  Compared with `docs/api.md`, `docs/api-internal.md`, `docs/api-outline.md`,
+  `docs/data-model.md` and `src/API/api.json`.
+- Three read-only passes: contract conformity, security and auth, data layer
+  and tests. Findings come from reading code. Only `go build ./...`,
+  `go vet ./...`, `gofmt -l .` and `go test ./...` were run.
+- Not run: the DB-backed integration tests (`TEST_DATABASE_URL` was not set,
+  so they skipped), `cmd/migrate`, and any request against a live server.
+- The contract pass listed `api.json` paths by script and did not read the
+  whole file. The security pass did not read `VisibleRun` and `ViewFor` in
+  `internal/catalogue`. Read them before shipping any draft-run route.
+- Build state: build, vet and gofmt are clean. `go test ./...` passes. Ten
+  packages have no tests: `cmd/api`, `cmd/migrate`, `audit`, `authz`,
+  `catalogue`, `config`, `db`, `enrolments`, `settings`, `users`.
+- Counts: 4 high, 12 medium, 14 low. IDs A1 to A30. `S:` is `docs/api.md`.
+
+### How to leave remarks
+
+Write under `> BVR:` or `> BVR decision:` below a finding. I answer with
+`> CLAUDE:`. Find open remarks with `grep -n '^> BVR' archive/docs/api-audit-log.md`.
+
+### High
+
+#### A1. Idempotency-Key is not implemented
+
+S:307-318 says the header is honoured on every creating or action `POST`. The
+Go code ignores it and stores no key. The `idempotency_key` table exists in
+`20261211000400_ops.sql:124`. The problem kinds exist only as dead code
+(`internal/web/problem.go:46-47`). The README admits the gap. Retrying an enrol
+returns 409 `already-enrolled`, not the first 201.
+
+#### A2. Privacy endpoints are not built
+
+`consents`, `notices`, `notices/{id}/read` and `erasure` (S:1550-1554) are
+missing. S:392-395 requires them to work for a suspended User. The README lists
+them under "not built".
+
+#### A3. A removed learner can re-enrol themselves
+
+`internal/enrolments/enrolments.go:128-163` reactivates a row in `removed` as
+well as `withdrawn`. There is no status filter and no guard in the schema.
+Scenario: staff remove a learner, the learner `POST`s `/runs/{run}/enrolments`
+and gets the seat back with `source='self'` and a new learner grant. Which
+statuses may reactivate is a spec question. I did not check it against api.md.
+
+#### A4. `migrate up` takes no lock
+
+`cmd/migrate/main.go:36,100-112`. Two concurrent runs both read `applied` and
+run the same block. Non-transactional blocks have already run when the version
+row is written in a second transaction (`:151-158`). A crash between the two
+leaves a migration applied and unrecorded, so the next `up` runs it again.
+
+### Medium
+
+#### A5. Dev tokens are reachable outside "production"
+
+`internal/config/config.go:627-629` refuses `DEV_AUTH=1` only when `APP_ENV` is
+exactly `production`. `APP_ENV` defaults to `development` (`:611`). With a
+leftover flag, `Authorization: Bearer dev:<name>` is accepted (`token.go:271`)
+and gives full impersonation. A typo such as `prod` fails open.
+
+#### A6. A `certified` enrolment is treated as inactive
+
+`enrolments.go:31` sets `activeStatuses` to enrolled and completed. S:1386 says
+certified is also active. A certified row skips the already-enrolled check
+(`:133`), takes the reactivation branch (`:159`), resets to enrolled and gets a
+second learner grant. Capacity (`:141`) also ignores certified rows. Withdraw
+returns 409 for certified (`:257`). Ties to the lower-priority certificate
+issuance group.
+
+#### A7. No CORS and no security headers
+
+`internal/server/server.go:601-606` applies only RequestID, ClientIP, AccessLog
+and Recover. The docs do not say who owns CORS, HSTS or `nosniff`. If the edge
+does not add them, they are absent. Needs a decision, not a proven breach.
+
+#### A8. No rate-limit fallback
+
+S:331-334 says the API returns `429 rate-limited` with `Retry-After` if it has
+to limit. The kind is missing from `problem.go` and no limiter exists. A client
+that reaches the origin directly can send many requests. Each new `sub` writes
+user, grant and audit rows (`middleware.go:406`), though a broker-signed token
+is needed.
+
+#### A9. Query depth limits are missing
+
+S:214-245: no `anonymous_result_cap`, `signed_in_result_cap`, `truncated`,
+`limit=all` or `query.unbounded`. Lists are bounded only by the 100-row page
+limit.
+
+#### A10. Re-authentication is unused
+
+There is no `reauthentication-required` path. `auth_time` is read
+(`token.go:93`) and never checked. It matters once erasure and identity
+correction exist.
+
+#### A11. `apaar_locks_at` is not enforced in `PATCH /users/me`
+
+`internal/users/handlers.go:344` checks only the date of birth. S:1549 says
+`apaar_abc_id` is editable until `apaar_locks_at`. A database trigger may cover
+it. I did not read the migrations for that.
+
+#### A12. `public_base` is narrower than the spec
+
+`internal/catalogue/model.go:269-272` sets it only for open or preview Runs
+with audience "all". S:1453 says the public copy always holds teaser items.
+
+#### A13. The migrate tool has no checksums and no guards
+
+An edited, applied migration is not detected. `down` undoes one migration with
+no confirmation and walks versions in sorted order, so it can undo a commons
+migration while an API one is still applied. `up` applies unapplied migrations
+older than the latest applied one without saying so. `drop` and `seed` have no
+environment guard, and `drop` uses `WITH (FORCE)` on whatever `DATABASE_URL`
+points at (`main.go:68`).
+
+#### A14. `migrate seed` overwrites a real setting
+
+`db/seed/demo.sql:14-23` uses `ON CONFLICT DO UPDATE` on `platform_setting`, so
+`consent_notices` is replaced with demo hashes. Running it against a shared
+database changes a live setting.
+
+#### A15. Unique violation on `enrolment(user_id, run_id)` is not mapped
+
+`IsUniqueViolation` exists (`internal/db/db.go:421`) and is unused in
+`enrolments.go:154-157`. The run row lock (`:100`) serialises enrolments per
+run, so I found no race. A path that inserts without the lock would give a 500.
+
+#### A16. Spec drift in `api.json` and the README
+
+- `api.json` still lists `POST /users/me/erasure/cancel`. S:1617-1620 and
+  S:2179-2181 say cancel was removed on 2026-12-17.
+- `api.json` lacks `GET /users/me/display-name-suggestions` (S:1548),
+  `POST /enrolments/{id}/complete`, `/users/me/certificates`,
+  `/users/me/completed-courses`, `/users/me/withdrawals` and
+  `GET /users/me/permissions`.
+- The README claims sections 1, 5.3, 5.4 and flow 4 / 5.7 and reads fuller than
+  it is. Section 5.3 has 7 reads and `GET /runs/{run}`, no writes. Section 5.7
+  has 4 of 11 calls.
+
+### Low
+
+- **A17.** `If-Match: *` always passes (`internal/web/etag.go:28`). The spec
+  does not mention it. Lost updates on `/users/me` skip the precondition. The
+  row is locked, so impact is small.
+- **A18.** The ETag is `id|updated_at.UnixNano` (`etag.go`). Two writes inside
+  one microsecond could collide. Writes are serialised by `FOR UPDATE`.
+- **A19.** `ClientIP` trusts the first entry of `CLIENT_IP_HEADER`
+  (`middleware.go:70`). Safe only if the origin accepts Cloudflare alone, which
+  nothing enforces (see infra audit X2). Audit `client_ip` can be forged
+  otherwise.
+- **A20.** A cached JWKS key keeps working for up to one hour, or for a whole
+  broker outage (`token.go:196-199`).
+- **A21.** No per-handler timeout. `WriteTimeout` is 60s (`cmd/api/main.go`),
+  so slow queries hold pool connections.
+- **A22.** The cursor secret is random per start when unset
+  (`config.go:639-642`). Cursors break on restart and across instances. It
+  warns and does not stop, even in production.
+- **A23.** First sign-in stores `claims.Email` without checking
+  `email_verified` (`middleware.go:403-410`). Onboarding checks it later
+  (`users/handlers.go:102`).
+- **A24.** `ReadBody` passes `nil` to `http.MaxBytesReader` (`json.go:347`), so
+  the connection is not told to close. Routes that never read the body are not
+  bounded.
+- **A25.** A wrong method on a real path returns 404, not 405.
+- **A26.** `GET /courses/{course}` counts a Course visible if it has a Run in
+  any public status, closed and archived included (`catalogue/handlers.go:331`).
+  The catalogue lists only current Runs (S:1752).
+- **A27.** `PATCH /users/me` validates the body before the `If-Match` check, so
+  a bad body with no header gives 422, not 428. It also accepts
+  `guardian_email`, which S:1549 does not list.
+- **A28.** `ListMine` runs two correlated subqueries per row and the schema has
+  no index on `enrolment(user_id, created_at)`. `ListCourseRuns` calls
+  `ViewFor` once per Run (`handlers.go:410`).
+- **A29.** Time handling: `Enrol` uses Go `time.Now()` for the window
+  (`enrolments.go:104`) and SQL `now()` for `enrolled_at`. `ist.Time` turns a
+  zero time into `null`. Malformed settings fall back to defaults silently
+  (`settings.go:127-130`).
+- **A30.** `cacheFor` sends `Vary: Authorization` with `public, max-age=60`, so
+  a CDN may not cache at all. The pending-core backfill rewrites every
+  `app_user` row under an exclusive lock, and its `down` drops the column.
+
+### Test coverage
+
+- Only `auth`, `identity`, `ist`, `web` and `server` have tests. The four
+  integration tests (`TestFlowOnboardEnrolWithdraw`, `TestPatchMe`,
+  `TestUserStatusRules`, `TestTokensAndPublicReads`) skip without
+  `TEST_DATABASE_URL`, so a plain `go test` runs none of them.
+- No test for: capacity or double-enrol concurrency (high risk), reactivation
+  or `removed` (would have caught A3), `GET /enrolments/{id}` ownership,
+  `ListMine` pagination, catalogue lists, the migrate parser, or idempotency.
+- RBAC is unexercised: no live route calls `authz`. The `access_check` SQL
+  (`20261220000000_api_pending_core.sql:35-48`) is parameterised and sound.
+  `unnest` pads unequal arrays with NULL. Go always builds equal lengths
+  (`authz.go:489-496`).
+
+### Missing against the spec
+
+Not built, as the README says: roles and grants, staff actions on Run, uploads
+and revisions, content reads and the gated-auth decision table, consents and
+notice lists, user admin and lookup, settings, audit search, `user.login`,
+`/internal/*`, certificates and progress. `GET /healthz` returns 503 on a
+failed ping, which the spec does not say.
+
+### Checked and clean
+
+- Tokens: RS256 only, `iss`, `aud`, `exp`, `nbf` with 60s leeway. Failure
+  reasons are logged and not sent.
+- IDOR on `/enrolments/{id}` and withdraw: both go through `owned(...)`.
+- SQL: every query read is parameterised. Dynamic fragments use constants and
+  `$n`.
+- Errors: RFC 9457 problems with `request_id`, `WWW-Authenticate` on 401. 500s
+  carry no detail.
+- Cursors are signed, bound to filter and caller, and compared with
+  `hmac.Equal`. ETag and `If-Match` give 428 and 412 as specified.
+- `public_base`, `repo_ssh_url` and staff-only members follow the spec for
+  `GET /runs/{run}`.
+- The pending-core migration does not clash with the core schema.
+
+### Status and suggested order
+
+Nothing decided yet. A suggested order:
+
+1. Decisions needed: A3 (may a removed learner re-enrol), A5 (fail closed on
+   `APP_ENV`), A7 (who owns CORS and headers), A6 (certified, lower priority).
+2. Before any shared database: A4, A13, A14.
+3. Next code pass: A1, A2, A9, A10, then tests for A3 and capacity.
+4. Docs first, per the docs-before-src rule: A16 (`api.json`, README).
+
+## Part 4. Re-audit of the API with pgdb and Core
+
+Added 2026-12-21. A second pass over `../api` together with `../pgdb`, run
+against a real schema. The migrations audit of `pgdb` is in
+`archive/docs/migrations-audit-log.md` (M1 to M22).
+
+### Scope and method
+
+- Run on a throwaway cluster in the scratchpad, stopped afterwards. No shared
+  database was touched and no tracked file in `api`, `pgdb` or `commons` changed.
+- Ran: the API's `migrate up` (all 11 migrations: 10 Core and the pending-core
+  one; `migrate status` showed all applied), then
+  `TEST_DATABASE_URL=<throwaway> go test ./internal/server/`. The 4 integration
+  tests, which skipped in Part 3, **all pass**, and `go test ./...` passes.
+- Ran with psql on a clone of that database: the checks for A3, A6, A11, A15
+  and A28, a capacity race, and a comparison of `access_check` with
+  `search_has_permission`.
+- Applied from pgdb: migration `20261221015000` and the text of
+  `search_has_permission` only. Migrations `015100` and `015200` as a whole
+  need pgvector, which this host lacks, so they are read, not run.
+- IDs B1 to B11. Counts: 1 high, 4 medium, 6 low.
+
+### Changes to Part 3 findings
+
+- **A3 confirmed (medium).** No constraint stops it. A `removed` row took the
+  API's reactivation `UPDATE` (`enrolments.go:166-171`) and became
+  `source='self'`. Only the Go check at `:133` decides.
+- **A6 revised.** `certified` is not in `enrolment_status_check`, which allows
+  enrolled, completed, withdrawn and removed. `activeStatuses` matches the
+  CHECK, so this is a docs mismatch (S:1386 names certified), not a runtime bug
+  today. It becomes a bug only when Core adds the status. Medium for the spec.
+- **A11 revised to low.** Core's trigger `app_user_25_apaar_lock`
+  (`20261211000100_identity.sql:48-72`) sets `apaar_locks_at` and raises
+  `identity-locked` (23514) after the lock. `internal/db/db.go:61-65` maps it to
+  409. The missing pre-check only costs a worse error path.
+- **A15 confirmed (low).** `enrolment_user_id_run_id_key` raised 23505. The
+  `FOR UPDATE` select makes it reachable only in a race.
+- **A28 low.** Indexes: `enrolment_run_id_idx`, `enrolment_pkey` and the unique
+  `(user_id, run_id)`. Fine at this scale.
+- **Capacity.** One seat, two concurrent sessions, one second between count and
+  insert. With the run row locked, as `VisibleRun(..., true)` does
+  (`catalogue/model.go:124-127`), 1 enrolment resulted. Without it, 2. The lock
+  is correct and load-bearing. Any second enrolment write path (an admin
+  action, a HEI import) must take it too.
+- Tests (Part 3 "Test coverage"): the four integration tests pass. The gaps
+  there (concurrency, `removed`, pagination) are still untested.
+
+### High
+
+#### B1. pgdb's flow and the API's flow build different schemas
+
+`pgdb/src/migrations/tests/run.sh:25-26` builds only Core, pinned at
+`COMMONS_REF=8ee6ee8`. It does not include `api/db/migrations`. A database made
+that way has no `display_name`, `guardian_email` or `access_check`, so the API
+cannot run on it. Both tools share the `schema_migrations` table
+(`api/cmd/migrate/main.go:5-9`) and apply any unapplied version in order, so
+mixed use works. Nothing documents which flow is authoritative. I did not run
+`dbmate` itself.
+
+### Medium
+
+#### B2. `access_check` cannot yet replace `search_has_permission`
+
+- **Status.** `access_check` does not check `app_user.status`.
+  `search_has_permission` requires `active` (`search_access.sql:20`). Run: for
+  an `erasure_pending` user, search returned false and `access_check` returned
+  true. The API gates status in middleware (`auth/middleware.go:41`), the stored
+  function does not. If search switches to it, an erasure-pending or suspended
+  user can read content through the database layer. Moving the status check
+  into `access_check` also settles M3.
+- **Scope chain.** `access_check` takes a chain built by the caller
+  (`internal/authz/authz.go:53`). `search_has_permission` derives run, course,
+  org and platform from `run` in SQL (`search_access.sql:24-28`). A caller that
+  leaves out the org misses org-scoped grants.
+- **Same:** `valid_from <= now()` and `valid_to IS NULL OR now() < valid_to`.
+- **Names.** No conflict: `access_check(uuid,text,text[],uuid[])` and
+  `search_has_permission(uuid,text,uuid)` coexist.
+- **Grant.** `access_check` is granted to `commons_app`
+  (`20261220000000_api_pending_core.sql:50`). `search_has_permission` has no
+  GRANT, so it is PUBLIC.
+
+#### B3. Two stop-gaps with no shared tracking
+
+The API's pending-core file says it is to be deleted once Core carries the same
+change. pgdb's `search_access.sql:10` is a stop-gap too. When Core ships its
+own `access_check`, the API file, pgdb and the pins all change together. Nothing
+links them.
+
+#### B4. The pending-core backfill may collide with Core
+
+`display_name` is `NOT NULL` and every existing row is backfilled with
+`'Curious Koel'`. If Core later adds the column another way, the two conflict.
+Ties to A30.
+
+#### B5. `commons_app` can read search data directly (confirms M2)
+
+`commons_app` has SELECT, INSERT, UPDATE and DELETE on `search_item` through
+Core's default privileges. pgdb's only REVOKE is UPDATE on `search_chunk`
+(`015100:80`, not applied here). The functions are not `SECURITY DEFINER`, so
+the API's own role can read chunk text and skip the filter.
+
+### Low
+
+- **B6.** Re-enrol inserts a new learner grant each time and `role_grant` has no
+  unique index (A3 and the Part 3 note). Search does not care. Grants
+  accumulate.
+- **B7.** No search endpoint calls pgdb. `api.md:285-287` `POST .../search`
+  endpoints are list filters. Nothing in `api/` references a `search_*`
+  function. Content search is not wired.
+- **B8.** The pgdb README and HANDOVER say `access_check()` is not built. The
+  API repo already carries one. Say so in pgdb's docs.
+- **B9.** The roles and permission strings used by the API (`learner`,
+  `run_auditor`, `content.read_enrolled`, `content.read`) match Core's seed and
+  pgdb.
+- **B10.** Grant lifecycle lines up with search. Enrol writes a learner grant
+  with scope `run` (`enrolments.go:171`). Login writes `run_auditor` at
+  `platform` (`identity.go:123`). Withdraw sets
+  `valid_to = greatest(now(), valid_from)` (`enrolments.go:264-270`). Run
+  against `search_has_permission`: the learner got `content.read_enrolled`, the
+  auditor got `content.read`, and after `valid_to` the permission was false.
+- **B11.** pgvector is the only blocker for running pgdb's own checks here.
+
+### Status and suggested order
+
+Nothing decided yet. A suggested order:
+
+1. Decide the owner of the schema flow (B1) together with the shared or own
+   database question (M1).
+2. Put the `app_user.status` check into `access_check` (B2), then plan the
+   retirement of both stop-gaps together (B3, B4).
+3. From Part 3, still open before any shared database: A3 (decision), A4, A13,
+   A14, A5.
+4. Docs: B8, plus the `api.json` and README drift in A16.
