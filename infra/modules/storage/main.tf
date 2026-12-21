@@ -1,25 +1,56 @@
-# Four buckets, all private:
+# Six buckets, none of them public:
 #
-#   uploads  course ZIPs in flight, multipart, deleted after 30 days
-#   content  the revision files: gated objects and the public prefix
-#   forum    the forum's attachments
-#   archive  audit archives, edge logs, S3 access logs
+#   uploads      course ZIPs in flight, multipart, deleted after 30 days
+#   content      the revision files: gated objects and the public prefix
+#   forum        the forum's attachments
+#   archive      audit archives
+#   access-logs  S3 server access logs, written by the S3 service itself
+#   logpush      Cloudflare edge logs, written by Cloudflare's Logpush service
 #
-# No bucket is public and no object URL reaches a client. The content bucket's
-# public prefix is public in the sense that the edge serves it to anyone; the
-# bucket itself stays private and is read only through the VPC endpoint.
+# No object URL reaches a client. The content bucket's public prefix is public
+# in the sense that the edge serves it to anyone; the bucket itself stays
+# private and is read only through the VPC endpoint.
+#
+# The last two are separate buckets on purpose, and both are SSE-S3 rather than
+# SSE-KMS:
+#
+#   access-logs  AWS documents that the destination bucket for S3 server access
+#                logs must default to SSE-S3. With SSE-KMS, delivery can fail
+#                or arrive encrypted with a key the service cannot use. That is
+#                finding X14 in archive/docs/infra-audit-log.md; option 1.
+#   logpush      Cloudflare writes from its own network with a role we give it,
+#                not through our VPC endpoint and not with our KMS key. That is
+#                finding X3; option 1.
+#
+# The four KMS buckets keep the customer-managed key, which is what lets access
+# be revoked at the key level (decision D11).
 
 data "aws_caller_identity" "current" {}
 
 locals {
   account_id = data.aws_caller_identity.current.account_id
 
+  # Customer-managed key, object access only through the VPC endpoint.
   buckets = {
     uploads = "${var.name}-uploads-${local.account_id}"
     content = "${var.name}-content-${local.account_id}"
     forum   = "${var.name}-forum-${local.account_id}"
     archive = "${var.name}-archive-${local.account_id}"
   }
+
+  # S3-managed encryption, written by an AWS or Cloudflare service from outside
+  # the VPC. No customer-managed key: neither service can use one here.
+  log_buckets = {
+    access_logs = "${var.name}-access-logs-${local.account_id}"
+    logpush     = "${var.name}-logpush-${local.account_id}"
+  }
+
+  all_buckets = merge(local.buckets, local.log_buckets)
+
+  # Buckets whose object operations are refused unless the request arrives
+  # through the S3 gateway endpoint. The Logpush bucket is not one of them: its
+  # writer is on Cloudflare's network by definition.
+  endpoint_only = merge(local.buckets, { access_logs = local.log_buckets.access_logs })
 }
 
 # --- Key -------------------------------------------------------------------
@@ -38,26 +69,9 @@ data "aws_iam_policy_document" "s3_key" {
     resources = ["*"]
   }
 
-  # S3 server access logging writes into the archive bucket with its own
-  # service principal, so the key has to let it encrypt.
-  statement {
-    sid    = "S3LogDelivery"
-    effect = "Allow"
-
-    principals {
-      type        = "Service"
-      identifiers = ["logging.s3.amazonaws.com"]
-    }
-
-    actions   = ["kms:GenerateDataKey*", "kms:Decrypt"]
-    resources = ["*"]
-
-    condition {
-      test     = "StringEquals"
-      variable = "aws:SourceAccount"
-      values   = [local.account_id]
-    }
-  }
+  # The log-delivery statement that used to sit here is gone: S3 server access
+  # logs now go to the SSE-S3 access-logs bucket, so the key no longer encrypts
+  # anything the logging service writes (X14, option 1).
 }
 
 resource "aws_kms_key" "s3" {
@@ -93,11 +107,21 @@ resource "aws_s3_bucket" "forum" {
 
 resource "aws_s3_bucket" "archive" {
   bucket = local.buckets.archive
-  tags   = merge(var.tags, { Purpose = "audit-and-logs" })
+  tags   = merge(var.tags, { Purpose = "audit-archive" })
+}
+
+resource "aws_s3_bucket" "access_logs" {
+  bucket = local.log_buckets.access_logs
+  tags   = merge(var.tags, { Purpose = "s3-access-logs" })
+}
+
+resource "aws_s3_bucket" "logpush" {
+  bucket = local.log_buckets.logpush
+  tags   = merge(var.tags, { Purpose = "edge-logs-logpush" })
 }
 
 resource "aws_s3_bucket_ownership_controls" "all" {
-  for_each = local.buckets
+  for_each = local.all_buckets
 
   bucket = each.value
 
@@ -107,7 +131,7 @@ resource "aws_s3_bucket_ownership_controls" "all" {
 }
 
 resource "aws_s3_bucket_public_access_block" "all" {
-  for_each = local.buckets
+  for_each = local.all_buckets
 
   bucket = each.value
 
@@ -118,7 +142,7 @@ resource "aws_s3_bucket_public_access_block" "all" {
 }
 
 resource "aws_s3_bucket_versioning" "all" {
-  for_each = local.buckets
+  for_each = local.all_buckets
 
   bucket = each.value
 
@@ -138,6 +162,20 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "all" {
       kms_master_key_id = aws_kms_key.s3.arn
     }
     bucket_key_enabled = true
+  }
+}
+
+# SSE-S3 for the two log buckets. The S3 access log destination requires it;
+# Logpush has no way to use a customer-managed key in this account.
+resource "aws_s3_bucket_server_side_encryption_configuration" "logs" {
+  for_each = local.log_buckets
+
+  bucket = each.value
+
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
   }
 }
 
@@ -265,32 +303,75 @@ resource "aws_s3_bucket_lifecycle_configuration" "archive" {
   }
 }
 
+# The two log buckets carry the archive's lifecycle, so edge and access logs are
+# kept in India for the same period as the audit archive (X3 and X14).
+resource "aws_s3_bucket_lifecycle_configuration" "logs" {
+  for_each = local.log_buckets
+
+  bucket = each.value
+
+  rule {
+    id     = "archive-and-expire"
+    status = "Enabled"
+
+    filter {}
+
+    transition {
+      days          = var.archive_transition_days
+      storage_class = "GLACIER_IR"
+    }
+
+    expiration {
+      days = var.archive_expiry_days
+    }
+
+    noncurrent_version_expiration {
+      noncurrent_days = 30
+    }
+  }
+
+  rule {
+    id     = "abort-incomplete-multipart"
+    status = "Enabled"
+
+    filter {}
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = var.abort_incomplete_multipart_days
+    }
+  }
+}
+
 # --- Access logging --------------------------------------------------------
 
+# Server access logs go to their own SSE-S3 bucket. They used to go to the
+# archive bucket, which is SSE-KMS, and AWS documents that the destination of
+# server access logs must default to SSE-S3 (X14).
 resource "aws_s3_bucket_logging" "uploads" {
   bucket        = aws_s3_bucket.uploads.id
-  target_bucket = aws_s3_bucket.archive.id
+  target_bucket = aws_s3_bucket.access_logs.id
   target_prefix = "s3-access/uploads/"
 }
 
 resource "aws_s3_bucket_logging" "content" {
   bucket        = aws_s3_bucket.content.id
-  target_bucket = aws_s3_bucket.archive.id
+  target_bucket = aws_s3_bucket.access_logs.id
   target_prefix = "s3-access/content/"
 }
 
 resource "aws_s3_bucket_logging" "forum" {
   bucket        = aws_s3_bucket.forum.id
-  target_bucket = aws_s3_bucket.archive.id
+  target_bucket = aws_s3_bucket.access_logs.id
   target_prefix = "s3-access/forum/"
 }
 
 # --- Bucket policies -------------------------------------------------------
 
-# Every bucket: TLS only, and object access only from inside the VPC through
-# the S3 gateway endpoint. The log delivery service is the one exception.
+# Every bucket except the Logpush one: TLS only, and object access only from
+# inside the VPC through the S3 gateway endpoint. The log delivery service is
+# the one exception.
 data "aws_iam_policy_document" "restricted" {
-  for_each = local.buckets
+  for_each = local.endpoint_only
 
   statement {
     sid     = "DenyInsecureTransport"
@@ -372,8 +453,15 @@ resource "aws_s3_bucket_policy" "forum" {
   policy = data.aws_iam_policy_document.restricted["forum"].json
 }
 
-data "aws_iam_policy_document" "archive" {
-  source_policy_documents = [data.aws_iam_policy_document.restricted["archive"].json]
+resource "aws_s3_bucket_policy" "archive" {
+  bucket = aws_s3_bucket.archive.id
+  policy = data.aws_iam_policy_document.restricted["archive"].json
+}
+
+# The access log bucket is endpoint-only like the rest, plus the one principal
+# that has to write to it from outside: the S3 log delivery service.
+data "aws_iam_policy_document" "access_logs" {
+  source_policy_documents = [data.aws_iam_policy_document.restricted["access_logs"].json]
 
   statement {
     sid     = "AllowS3LogDelivery"
@@ -385,7 +473,7 @@ data "aws_iam_policy_document" "archive" {
       identifiers = ["logging.s3.amazonaws.com"]
     }
 
-    resources = ["arn:aws:s3:::${local.buckets.archive}/*"]
+    resources = ["arn:aws:s3:::${local.log_buckets.access_logs}/*"]
 
     condition {
       test     = "StringEquals"
@@ -395,7 +483,59 @@ data "aws_iam_policy_document" "archive" {
   }
 }
 
-resource "aws_s3_bucket_policy" "archive" {
-  bucket = aws_s3_bucket.archive.id
-  policy = data.aws_iam_policy_document.archive.json
+resource "aws_s3_bucket_policy" "access_logs" {
+  bucket = aws_s3_bucket.access_logs.id
+  policy = data.aws_iam_policy_document.access_logs.json
+}
+
+# The Logpush bucket cannot be endpoint-only: Cloudflare writes from its own
+# network. So it is TLS-only, and the only principal allowed to write is the
+# role Cloudflare assumes, which is supplied as a variable. With no role
+# supplied the bucket exists, is empty, and accepts nothing: Logpush is not
+# configured until someone creates the role in Cloudflare's dashboard and puts
+# its ARN in logpush_role_arns.
+data "aws_iam_policy_document" "logpush" {
+  statement {
+    sid     = "DenyInsecureTransport"
+    effect  = "Deny"
+    actions = ["s3:*"]
+
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+
+    resources = [
+      "arn:aws:s3:::${local.log_buckets.logpush}",
+      "arn:aws:s3:::${local.log_buckets.logpush}/*",
+    ]
+
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = length(var.logpush_role_arns) > 0 ? [1] : []
+
+    content {
+      sid     = "AllowLogpushRole"
+      effect  = "Allow"
+      actions = ["s3:PutObject", "s3:AbortMultipartUpload"]
+
+      principals {
+        type        = "AWS"
+        identifiers = var.logpush_role_arns
+      }
+
+      resources = ["arn:aws:s3:::${local.log_buckets.logpush}/*"]
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "logpush" {
+  bucket = aws_s3_bucket.logpush.id
+  policy = data.aws_iam_policy_document.logpush.json
 }
