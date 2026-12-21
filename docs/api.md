@@ -199,7 +199,10 @@ GET /api/v1/courses/intro-signals/runs?limit=20&cursor=eyJrIjoiLi4uIn0
 - **Every collection `GET` is paged**, and so is every search, except three
   bounded lists that return everything in one `{"items": [...]}` with no
   cursor: `GET /runs/{run}/items` (at most the items of one Run),
-  `GET /roles` and `GET /settings`. `GET /runs/{run}/schedule` is one object,
+  `GET /roles` and `GET /settings`. Content search (`POST /content/search`,
+  section 5.6) returns its best matches in one `{"items": [...]}` too, at most
+  100 _(assumed)_, because results ranked by meaning have no stable cursor.
+  `GET /runs/{run}/schedule` is one object,
   not a list. The progress list is paged like the rest _(decided in review)_.
 - `limit` defaults to 20 _(assumed)_. Its maximum is the platform setting
   `page_size_max` (default 100 _(assumed)_). The setting can only lower a hard
@@ -937,7 +940,8 @@ Jobs are polled at their `Location` (webhooks are future, section 6).
 | `notice.fanout` | Run suspend or restore, a change of `consent_notices` | none _(assumed)_ |
 | `qb.build` | `POST /courses/{course}/question-bank/versions` | `{"question_bank_id": "…", "version_no": 2}` |
 | `run.purge` | `POST /runs/{run}/suspend` | `{"purged": true}` |
-| `run.rebuild_public` | `POST /runs/{run}/restore`, any change of access (narrowing or widening), a new revision of a public Run | `{"rev_no": 4}` |
+| `run.rebuild_public` | `POST /runs/{run}/restore`, any change of access (narrowing or widening), a new revision of a public Run, an item hide or lift | `{"rev_no": 4}` |
+| `search.index` | System, when a revision becomes current, or when the embedding model changes _(assumed)_. Indexes one Run revision for content search (pgdb) | `{"search_index_id": "…", "rev_no": 4}` _(assumed)_ |
 | `run.status_move` | System, at the Run's dates | `{"from": "scheduled", "to": "enrolling"}` |
 | `certificate.issue` | System, when `certificate_rules` are met | `{"serial": "…"}` |
 | `user.erasure` | `POST /users/me/erasure` | `{"erased": true}` |
@@ -1002,6 +1006,7 @@ used in the data model and the scenarios.
 | `run.suspend`, `run.restore` | The kill-switch (flow 5) |
 | `run.move` | System status move (`run.status_move` Job) |
 | `run.purge` | The public copy is removed and the CDN purged. `detail` holds the purge result |
+| `item.hide`, `item.unhide` | `POST /runs/{run}/items/{item_id}/hide`, `/unhide`. On the Run. `detail` holds the item id and the reason |
 | `upload.create`, `upload.complete`, `upload.abort` | Upload calls (not parts) |
 | `revision.append` | A revision is appended |
 | `qb.append` | A question bank version is appended |
@@ -1376,6 +1381,9 @@ Notes:
   `preview.read` are held by `run_auditor`, which every on-boarded User has
   at platform scope. `learner` also holds `content.read`.
 - Row 2 lets authors and moderators check their work before go-live.
+- An item under an `item_hide` (data model) counts as `hidden` in rows 2 and
+  3, in the public copy and in content search. Row 2 still shows it to staff,
+  so they can fix it _(assumed)_.
 - Rows 7 and 8 match the data model: public content has no schedule gate. An
   Org that wants the schedule to hold must use audience `run_auditor` or mode
   `closed`.
@@ -1788,6 +1796,8 @@ _(assumed)_.
 | `POST /runs/{run}/archive` | `closed` to `archived`. `200` Run | `run.write` _(assumed)_ | `Idempotency-Key` (optional) |
 | `POST /runs/{run}/suspend` | Kill-switch. Flow 5. `200` Run with `job` | `run.takedown` | `Idempotency-Key` (optional) |
 | `POST /runs/{run}/restore` | Kill-switch, undo. Flow 5. `200` Run with `job` | `run.restore` | `Idempotency-Key` (optional) |
+| `POST /runs/{run}/items/{item_id}/hide` | Hide one item at once, without a new revision, with a reason. The item must be in the current revision. Audited. `200` with the hide and `job`. `409 conflict` if already hidden _(assumed)_ | `run.takedown` | `Idempotency-Key` (optional) |
+| `POST /runs/{run}/items/{item_id}/unhide` | Lift the hide in force. Audited. `200` with the hide and `job`. `409 conflict` if none is in force _(assumed)_ | `run.restore` | `Idempotency-Key` (optional) |
 
 `POST /courses/{course}/runs` body. Only `name` is required; every other field
 may be set later by `PATCH`:
@@ -1961,6 +1971,28 @@ The Job's result carries the new `question_bank_id` and `version_no`
 | `GET /runs/{run}/items` | Outline for the caller, with `read` per item. Flow 3. Not paged | Visible Run, anonymous allowed | None |
 | `GET /runs/{run}/items/{item_id}` | Public item: `200` JSON. Gated item: `302` to the start URL on the content host, or `200` JSON with `Accept: application/json` | Flow 3 table | `Accept` (optional) |
 | `GET /runs/{run}/items/{item_id}/files?path=` | One file of a multi-file item: `302` to its address on the content host, or a SignedUrl as JSON | Flow 3 table | `Accept` (optional) |
+| `POST /content/search` | Search inside course content, by meaning or by keyword. Not paged (section 1, Pagination). Body and result below | Flow 3 table, per item. Anonymous allowed | None |
+
+**Content search** _(assumed shape)_. The search layer is in pgdb (data
+model, Content search). The API turns the query into a vector with the
+current embedding model, then calls pgdb's `search_by_vector` or
+`search_by_keyword` as the caller. Results hold only items the caller may
+read, by the flow 3 table, from current revisions only.
+
+```json
+{"q": "fourier transform of a square wave", "mode": "meaning", "run": null, "limit": 20}
+```
+
+- `mode` is `meaning` (by vector) or `keyword` (exact terms, such as names,
+  codes and formulas). `meaning` is the default.
+- `run` limits the search to one Run. Null searches every Run the caller can
+  see.
+- `limit` defaults to 20, at most 100.
+
+Each result is a chunk: `run`, `item_id`, `anchor` (where in the item, for
+example `{"page_start": 12}`), `snippet` (at most 200 characters, never the
+full text) and `score`. The client opens the item through
+`GET /runs/{run}/items/{item_id}` as usual, so the read rules apply again.
 
 ### 5.7 Enrolment, progress, certificate
 

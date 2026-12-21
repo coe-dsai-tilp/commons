@@ -42,6 +42,8 @@ Anything not listed is denied.
 | Reverse proxy | API server (internal auth) | HTTP | Per-request check for gated files on the content host. The API returns the S3 key and never reads the bytes _(proposed)_ |
 | Reverse proxy | Storage (gated prefix) | HTTPS 443 | Private VPC gateway endpoint. Bucket policy allows only that endpoint. Streams gated files to the client _(proposed)_ |
 | API server    | DB server     | DB port           | Private network                              |
+| Worker        | DB server     | DB port           | Private network. The `search.index` Job writes content search tables (pgdb) in the Core database _(proposed)_ |
+| API server, Worker | Embedding model | Open | Turns queries and chunks into vectors. The model and where it runs are open (pgdb HANDOVER.md) |
 | Cloudflare    | Storage (S3, ap-south-1) | HTTPS 443 | Logpush of edge logs _(proposed)_       |
 | API server    | Storage       | HTTPS 443         | IAM role _(proposed)_                        |
 | DB server     | Storage       | HTTPS 443         | Backups _(proposed)_                         |

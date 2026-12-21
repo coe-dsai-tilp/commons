@@ -55,6 +55,8 @@ erDiagram
     RUN ||--o{ ROLE_GRANT : "scope of"
     RUN }o--o{ QUESTION_BANK : "revisions reference"
     RUN ||--o{ ENROLMENT : has
+    RUN ||--o{ ITEM_HIDE : "hides items"
+    USER ||--o{ ITEM_HIDE : "hides or lifts"
     ENROLMENT ||--o{ ATTEMPT : produces
     ENROLMENT ||--o{ PROGRESS : tracks
     ENROLMENT ||--o| CERTIFICATE : earns
@@ -438,6 +440,8 @@ this Run's enrolments is missing from the new revision's `item_ids`.
 - Items can be added. Items never referenced can be removed.
 - To retire an item that has been used, mark it `hidden` in the manifest. Its id
   stays in `item_ids`.
+- To hide an item at once, without a new revision, add an `item_hide` row
+  (below). Lifting it shows the item again.
 - Enforce it in the database, with a trigger on `run` that takes a row lock, so
   a concurrent attempt cannot slip in. Attempt and progress inserts take a
   shared lock on the Run row _(assumed)_.
@@ -486,6 +490,34 @@ and never touch the forge. Large media (video) goes straight to S3 and is
 referenced by the manifest, not committed to git (a default that business logic
 may override). Access, branch protection and revocation are in
 [api.md](api.md), Forge.
+
+### item_hide
+
+Hides one item of a Run at once, without a new revision. For example a
+copyright notice or a harmful item, when suspending the whole Run is too much.
+A hide in force counts as `hidden` everywhere the manifest flag is read: the
+read rules (api.md flow 3), the public copy and content search. A row is never
+deleted. It ends when it is lifted, once, so the history stays.
+
+| Field          | Type             | Notes                                                 |
+|----------------|------------------|-------------------------------------------------------|
+| `run_id`       | FK Run           |                                                       |
+| `item_id`      | text             | Must be in the current revision's `item_ids`          |
+| `reason`       | text             | Required. Shown to staff, not to learners _(assumed)_ |
+| `hidden_by`    | FK User          | Holds `run.takedown` on the Run                       |
+| `hidden_at`    | timestamptz      |                                                       |
+| `lifted_by`    | FK User, null    | Holds `run.restore` on the Run                        |
+| `lifted_at`    | timestamptz, null | Null while the hide is in force                      |
+| `meta`         | jsonb            | For example a ticket reference                        |
+
+- At most one hide in force per item (a partial unique index).
+- Only `lifted_by`, `lifted_at` (once) and `meta` may change.
+- A hide stays when a new revision is appended. If the new revision drops the
+  item, the hide has nothing left to hide _(assumed)_.
+- Hide and lift write `item.hide` and `item.unhide` AuditEvents on the Run, with
+  the item id in `detail`, and start a `run.rebuild_public` Job.
+- Authors and moderators (row 2 of flow 3) still see a hidden item, so they can
+  fix it _(assumed)_.
 
 ### question_bank
 
@@ -651,14 +683,14 @@ fields are not yet modelled.
 
 Status of asynchronous work: revision builds, question-bank builds, takedown
 and public-copy purges, public-copy rebuilds, system status moves,
-certificate issue, erasure, and the identity lock. Work is dispatched through an SQS queue
+certificate issue, erasure, the identity lock, and search indexing. Work is dispatched through an SQS queue
 (message `{job_id}` only); this row is the source of truth for status. Not
 append-only. Rows are deleted after 30 days _(assumed)_.
 
 | Field        | Type          | Notes                                                  |
 |--------------|---------------|--------------------------------------------------------|
 | `id`         | uuid          |                                                        |
-| `kind`       | text          | One of `revision.build`, `qb.build`, `run.purge`, `run.rebuild_public`, `repo.create`, `repo.sync_access`, `run.status_move`, `certificate.issue`, `user.erasure`, `system.identity_lock`, `notice.fanout`. The same enum as api.md section 3 |
+| `kind`       | text          | One of `revision.build`, `qb.build`, `run.purge`, `run.rebuild_public`, `repo.create`, `repo.sync_access`, `run.status_move`, `certificate.issue`, `user.erasure`, `system.identity_lock`, `notice.fanout`, `search.index`. The same enum as api.md section 3 |
 | `status`     | text          | `queued`, `processing`, `succeeded`, `failed`          |
 | `created_by` | FK User, null | Null for system jobs                                   |
 | `run_id`     | FK Run, null  | Null for question-bank and system jobs                 |
@@ -762,6 +794,31 @@ Platform-admin settings that we expect to change, held as data.
 | `updated_by`   | FK User     | A platform admin                                           |
 
 Each change writes an AuditEvent (`setting.update`) with the old and new value.
+
+### Content search (in pgdb)
+
+Search inside course content: lectures, PDFs, slides and video, by meaning
+and by keyword. It is not catalogue search (`POST /courses/search`), which
+matches Course titles and summaries only.
+
+The search layer lives in [`pgdb`](https://github.com/coe-dsai-tilp/pgdb),
+version 0.1.0. It was built by Keshaw on Rabeeh's search design (units, chunks,
+vectors, keyword search, the indexes, model tracking and anchors). It builds on
+Core and copies none of it:
+
+- Four tables: `search_index` (one per Run revision and embedding model),
+  `search_item`, `search_unit` and `search_chunk`. Details in pgdb
+  `docs/data-model.md`.
+- It points to Core's `run`, `app_user`, `role` and `role_grant`. Core never
+  points back.
+- It returns an item only to someone who may read it, by the flow 3 table,
+  in the database. Only the current revision is searched. A suspended Run and
+  a hidden item are never returned. Items under an `item_hide` must be left
+  out too. pgdb does not do that yet (HANDOVER.md, Pending in src/).
+- Indexing is a `search.index` Job. The Job row is the record, so indexing
+  writes no AuditEvent of its own _(assumed)_.
+- Search shares the Core database for now _(assumed)_. Whether it gets its own,
+  as the forum does, is open (pgdb HANDOVER.md).
 
 ## Design notes (2026-12-08)
 

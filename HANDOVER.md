@@ -83,6 +83,24 @@ For the next agent. Read [STATE_SUMMARY.md](STATE_SUMMARY.md) first, then
 - Hourly task: add the `is_minor` refresh (conduct-migrations, Retention and
   cleanup). The schedules themselves are Terraform, outside this repository.
 
+- Content search (2026-12-21, data model, item_hide and Content search; api.md
+  5.4 and 5.6). Docs only so far. To do:
+  - Migrations, with checks and `schema.sql`: `access_check()`, the
+    `search.index` Job kind, `item_hide`, and the `item.hide`, `item.unhide`
+    AuditEvents.
+  - API generator and `api.json`: `POST /content/search`, and the item hide and
+    unhide calls.
+  - The API: the hide and unhide calls, `item_hide` in the read rules and the
+    public copy, and the content search call.
+  - The `search.index` worker. It writes pgdb's tables.
+  - The API repository deletes its stop-gap `access_check()` (its migration
+    `20261220000000_api_pending_core.sql`) once Core has it. Core's copy
+    should be `CREATE OR REPLACE` with the same body, so both apply cleanly
+    meanwhile.
+  - pgdb replaces its stand-in `search_has_permission()` with `access_check()`,
+    keeps its check that the User is active, and leaves out items under an
+    `item_hide`.
+
 ## First steps
 
 1. `git status`. Another session may have edited the tree.
