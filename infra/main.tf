@@ -30,6 +30,7 @@ module "storage" {
 
   name               = local.name
   s3_vpc_endpoint_id = module.network.s3_vpc_endpoint_id
+  logpush_role_arns  = var.logpush_role_arns
   tags               = local.tags
 }
 
