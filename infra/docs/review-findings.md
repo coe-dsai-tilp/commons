@@ -93,14 +93,14 @@ tested with a real restore before anyone relies on them.
 |---|---|
 | One database role for both the API and the workers | Closed in rbac. Terraform provisions the matching logins and the migrator, one secret each (`modules/database/secrets.tf`) |
 | No network logging | Closed: VPC flow logs, all traffic, one year in CloudWatch (`modules/network`) |
-| No S3 access logging | Closed: every bucket logs to the archive bucket |
-| Buckets reachable from anywhere with valid credentials | Closed: object access requires the VPC endpoint; TLS is required |
-| No alarms | Partly: database storage, CPU and connections, queue depth and age, instance status checks. No SNS topic, so `alarm_actions` is empty by default and an alarm notifies nobody until one is supplied |
+| No S3 access logging | Closed: the `uploads`, `content` and `forum` buckets log server access to the `access-logs` bucket, which is SSE-S3 because AWS requires that of an access-log destination (X14) |
+| Buckets reachable from anywhere with valid credentials | Closed for the four data buckets: object access requires the VPC endpoint and TLS. The two log buckets have to accept a writer from outside the VPC, so their policies admit one service each instead |
+| No alarms | Closed as far as the topic: `modules/alerts` creates the SNS topic every alarm publishes to, and `alarm_actions` defaults to it. An email subscription is optional (`alert_email`), so with that empty the topic exists and nobody is subscribed to it |
 | No readiness endpoint | Not infrastructure. The application serves it |
 | No cache headers on per-caller responses | Not infrastructure. API headers plus edge cache rules |
 | No rate limits with numbers | Cloudflare, not Terraform here. See decision D15 |
 | No config reference | Not infrastructure |
-| No CI | Not this repository. The rbac repository has one |
+| No CI | The tree has `infra/.github/workflows/validate.yml`, which GitHub never runs because it reads workflows only from the repository root. Left in place deliberately (X11, option 2). The rbac repository has its own |
 
 ## What is still missing before a first real deploy
 
