@@ -1,5 +1,6 @@
 # Four instances, no key pair, no SSH port open. Administration is SSM: the
-# session is audited, needs no inbound rule, and there is no key to lose.
+# session needs no inbound rule, there is no key to lose, and every session is
+# logged to CloudWatch (see SSM session logging below).
 
 data "aws_ami" "al2023" {
   most_recent = true
@@ -167,6 +168,53 @@ resource "aws_instance" "forum" {
   }
 
   tags = merge(var.tags, { Name = "${var.name}-forum", Role = "forum" })
+}
+
+# --- SSM session logging ---------------------------------------------------
+
+# Finding X9: the header of this file said the session is audited, and nothing
+# configured the audit. Session Manager records the commands only when a
+# preferences document names a destination, so this is that document plus the
+# log group it writes to.
+#
+# No instance permission is needed for this. The SSM service writes the log,
+# not the instance, and AmazonSSMManagedInstanceCore already lets the agent
+# register. What the administrator needs is ssm:StartSession against this
+# document, which lives outside this tree:
+#
+#   aws ssm start-session --target <instance-id> \
+#     --document-name <name>-session-preferences
+#
+# Without --document-name the session uses the AWS-managed default and is not
+# logged. The log group is not KMS-encrypted: a customer-managed key would need
+# a key policy for the SSM service, and CloudWatch's own encryption covers the
+# log at rest.
+
+resource "aws_cloudwatch_log_group" "ssm_sessions" {
+  name              = "/aws/ssm/${var.name}/sessions"
+  retention_in_days = var.ssm_session_log_retention_days
+
+  tags = var.tags
+}
+
+resource "aws_ssm_document" "session_preferences" {
+  name            = "${var.name}-session-preferences"
+  document_type   = "Session"
+  document_format = "JSON"
+
+  content = jsonencode({
+    schemaVersion = "1.0"
+    description   = "Every SSM session on ${var.name} is logged to CloudWatch."
+    sessionType   = "Standard_Stream"
+    inputs = {
+      cloudWatchLogGroupName     = aws_cloudwatch_log_group.ssm_sessions.name
+      cloudWatchStreamingEnabled = true
+      idleSessionTimeout         = "20"
+      maxSessionDuration         = "60"
+    }
+  })
+
+  tags = var.tags
 }
 
 # --- Alarms ----------------------------------------------------------------
