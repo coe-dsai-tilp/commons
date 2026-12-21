@@ -93,6 +93,10 @@ what the direct path was meant to do.
 
 **Cost of being wrong:** none in correctness; a little more origin traffic.
 
+**Accepted 2026-12-21** by the design owner, as option 1 of finding X7 in
+`archive/docs/infra-audit-log.md`. The diagram in `docs/architecture.md` stays
+as the design intent, per X10.
+
 **Change it when:** the edge provider offers private origin authentication that
 is portable, or the public prefix gets enough traffic to justify a second
 origin.
@@ -195,6 +199,11 @@ write. Bucket-key encryption is on, which keeps the KMS request cost flat.
 **Not done:** a key per bucket or per data class. Worth it if the audit archive
 must be readable by a different set of people than course content.
 
+**Exception: the two log buckets are SSE-S3, not SSE-KMS.** S3 server access
+logs require an SSE-S3 destination (X14) and Cloudflare Logpush cannot use a key
+in this account (X3). The key policy therefore no longer carries a
+log-delivery statement.
+
 ---
 
 ## D12. The hourly job runs as `commons_migrator`
@@ -264,3 +273,122 @@ None of them are Terraform in this shape:
 - **Readiness** is an endpoint the application serves.
 
 Listed here so nobody reads "infrastructure done" as "these are done".
+
+---
+
+## D16. Port 80 is closed; the certificate is issued by DNS-01
+
+**Was:** `edge_allow_http = true`, with port 80 open to `0.0.0.0/0` for ACME
+http-01. The design's allowed-connections table lists 443 only (finding X4).
+
+**Now:** `edge_allow_http = false`. The certificate is issued by DNS-01, so the
+CA never needs to reach the origin on port 80, and Cloudflare answers the HTTP
+to HTTPS redirect at the edge. Q3 and X4 are the same decision and this settles
+both.
+
+**Cost of being wrong:** DNS-01 needs an API token for the DNS zone on the host
+or in a job, which is one more secret to hold and rotate. http-01 needs no
+secret but needs port 80 open to the whole internet, which is the hole the
+design says is not there.
+
+**Reversing it:** set `edge_allow_http = true` and use http-01. That opens 80 to
+everyone, not only to Cloudflare's ranges.
+
+---
+
+## D17. Cloudflare Logpush writes to its own bucket
+
+**Was:** Logpush was expected to write edge logs into `archive`, whose policy
+refuses object writes from anywhere except the S3 VPC endpoint. Logpush writes
+from Cloudflare's network, so it could not (finding X3, option 1).
+
+**Now:** a `logpush` bucket, SSE-S3, private, TLS only, versioned, with the
+archive's lifecycle (Glacier Instant Retrieval at 90 days, expiry at seven
+years). Its policy admits exactly one writer: the IAM role Cloudflare assumes,
+supplied as `logpush_role_arns`. Empty by default, which means the bucket takes
+no writes until someone creates that role in Cloudflare's Logpush setup for this
+bucket and pastes its ARN in.
+
+**Why not an exception on `archive`:** one bucket with two writers and two
+policies is how a bucket ends up accepting writes from the wrong service. Two
+buckets, two purposes, two policies.
+
+---
+
+## D18. S3 server access logs get their own SSE-S3 bucket
+
+**Was:** the `uploads`, `content` and `forum` buckets logged server access into
+`archive`, which is SSE-KMS. AWS documents that the destination bucket for
+server access logs must default to SSE-S3; with SSE-KMS, delivery can fail or
+arrive encrypted with a key the service cannot use (finding X14, option 1).
+
+**Now:** an `access-logs` bucket, SSE-S3, private, TLS only, object access
+refused outside the VPC endpoint except for the log delivery service, with the
+archive's lifecycle. All three buckets log there. `archive` keeps SSE-KMS and
+keeps the log-delivery exception out of the key policy, because nothing writes
+logs to it any more.
+
+**Not done:** alarms on the log buckets' size or on delivery stopping. Nothing
+tells us today if access logging quietly stops.
+
+---
+
+## D19. Egress is explicit per security group
+
+**Was:** no security group had an egress rule at all. A security group the AWS
+provider creates has no default allow-all egress, so no instance could open a
+connection: not to the API, the database, SSM, S3 or Secrets Manager (finding
+X1, the blocking one).
+
+**Now:** per group, and nothing else: the edge to the API on 8080 and the forum
+on 8081; api, worker and forum to the database group on 5432; 443 to the S3
+managed prefix list; 443 to the internet through the NAT for SSM, Secrets
+Manager, SQS, CloudWatch, KMS, the identity broker, the CA and package updates;
+DNS to the VPC resolver.
+
+**Status: implemented, not yet approved.** X1 had no decision line in the audit
+log. This is its recommended option, the one that keeps the design's "anything
+not listed is denied" rule; the alternative is allow-all egress on each group,
+which gives that rule up.
+
+**Not opened:** the forum calling the API, the API calling the forum, and the
+workers calling the forum's erasure endpoint, which `docs/api-internal.md`
+describes. `docs/architecture.md` does not list them. The forum cannot work
+without the first two, so this needs a decision.
+
+---
+
+## D20. Every SSM session is logged to CloudWatch
+
+**Was:** the compute module's own comment said the session is audited, and
+nothing configured the audit. Session Manager records commands only when a
+preferences document names a destination (finding X9, option 1).
+
+**Now:** an `aws_ssm_document` of type Session, `${name}-session-preferences`,
+streaming to the log group `/aws/ssm/${name}/sessions`, kept a year like the
+flow logs. Administrators start sessions with
+`--document-name <name>-session-preferences`; without it the AWS-managed
+default is used and nothing is logged.
+
+**No instance permission was added:** the SSM service writes the log, not the
+instance. The instance role already has `AmazonSSMManagedInstanceCore`.
+
+**Not done:** the log group is not encrypted with a customer-managed key, which
+would need a key policy for the SSM service. CloudWatch's own encryption covers
+it at rest.
+
+---
+
+## D21. The API lists content keys and cannot read content
+
+**Was:** the API role's content statement granted `s3:GetObject` on the whole
+`content` bucket, contradicting the comment beside it and the design line that
+the API returns the S3 key and never reads the bytes (finding X8).
+
+**Now:** `s3:ListBucket` on the bucket only. Checked against
+`docs/architecture.md` (the gated-file row) and `docs/api-internal.md`, which
+gives the API no content read: the edge asks the API whether a file may be
+served and streams it itself.
+
+**If the API turns out to need an existence check:** a `HeadObject` needs
+`s3:GetObject`, so grant it on the one prefix the check uses, not on the bucket.
