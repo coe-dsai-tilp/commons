@@ -32,6 +32,12 @@ variable "secret_worker_arn" { type = string }
 variable "secret_migrator_arn" { type = string }
 variable "secret_forum_api_arn" { type = string }
 
+variable "ssm_session_log_retention_days" {
+  description = "Retention for the CloudWatch log group that holds SSM session transcripts. One year matches the flow logs and the CERT-In direction."
+  type        = number
+  default     = 365
+}
+
 variable "alarm_actions" {
   type    = list(string)
   default = []
