@@ -333,6 +333,249 @@ resource "aws_vpc_security_group_ingress_rule" "db_from_forum" {
   to_port                      = 5432
 }
 
+# --- Egress ----------------------------------------------------------------
+
+# A security group the AWS provider creates has no egress rule: the default
+# allow-all rule is removed. Without the rules below no instance can open a
+# single connection, so nothing reaches the API, the database, SSM, S3 or
+# Secrets Manager. This is finding X1 in archive/docs/infra-audit-log.md,
+# implemented as its recommended option 1, and waiting for sign-off.
+#
+# Everything not listed stays denied, which is the rule in
+# docs/architecture.md. The 443-to-the-world rules are the ones that carry SSM,
+# Secrets Manager, SQS, CloudWatch, KMS, the identity broker, the certificate
+# authority and OS package updates through the NAT.
+#
+# Not opened here, because docs/architecture.md does not list them and the
+# review did not ask: the forum calling the API, the API calling the forum, and
+# the workers calling the forum's erasure endpoint (docs/api-internal.md
+# sections 1 and 5). The forum cannot work without the first two. That is a
+# decision, not an oversight.
+
+data "aws_ec2_managed_prefix_list" "s3" {
+  name = "com.amazonaws.${data.aws_region.current.region}.s3"
+}
+
+locals {
+  # The VPC resolver answers on the .2 address of the VPC CIDR; the Route 53
+  # Resolver also answers on its link-local address.
+  dns_cidrs = [var.vpc_cidr, "169.254.169.253/32"]
+}
+
+# The edge: to the API and the forum, to S3, to DNS, and 443 out for ACME and
+# package updates.
+
+resource "aws_vpc_security_group_egress_rule" "edge_to_api" {
+  security_group_id            = aws_security_group.edge.id
+  description                  = "HTTP to the API"
+  referenced_security_group_id = aws_security_group.api.id
+  ip_protocol                  = "tcp"
+  from_port                    = 8080
+  to_port                      = 8080
+}
+
+resource "aws_vpc_security_group_egress_rule" "edge_to_forum" {
+  security_group_id            = aws_security_group.edge.id
+  description                  = "HTTP to the forum"
+  referenced_security_group_id = aws_security_group.forum.id
+  ip_protocol                  = "tcp"
+  from_port                    = 8081
+  to_port                      = 8081
+}
+
+resource "aws_vpc_security_group_egress_rule" "edge_s3" {
+  security_group_id = aws_security_group.edge.id
+  description       = "HTTPS to S3 through the gateway endpoint"
+  prefix_list_id    = data.aws_ec2_managed_prefix_list.s3.id
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
+}
+
+resource "aws_vpc_security_group_egress_rule" "edge_https" {
+  security_group_id = aws_security_group.edge.id
+  description       = "HTTPS out: ACME, package updates, Cloudflare API"
+  cidr_ipv4         = "0.0.0.0/0"
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
+}
+
+resource "aws_vpc_security_group_egress_rule" "edge_dns_udp" {
+  for_each = toset(local.dns_cidrs)
+
+  security_group_id = aws_security_group.edge.id
+  description       = "DNS to the VPC resolver"
+  cidr_ipv4         = each.value
+  ip_protocol       = "udp"
+  from_port         = 53
+  to_port           = 53
+}
+
+resource "aws_vpc_security_group_egress_rule" "edge_dns_tcp" {
+  for_each = toset(local.dns_cidrs)
+
+  security_group_id = aws_security_group.edge.id
+  description       = "DNS over TCP to the VPC resolver"
+  cidr_ipv4         = each.value
+  ip_protocol       = "tcp"
+  from_port         = 53
+  to_port           = 53
+}
+
+# The API: to the database, to S3, to DNS, and 443 out through the NAT.
+
+resource "aws_vpc_security_group_egress_rule" "api_to_db" {
+  security_group_id            = aws_security_group.api.id
+  description                  = "PostgreSQL to the database"
+  referenced_security_group_id = aws_security_group.db.id
+  ip_protocol                  = "tcp"
+  from_port                    = 5432
+  to_port                      = 5432
+}
+
+resource "aws_vpc_security_group_egress_rule" "api_s3" {
+  security_group_id = aws_security_group.api.id
+  description       = "HTTPS to S3 through the gateway endpoint"
+  prefix_list_id    = data.aws_ec2_managed_prefix_list.s3.id
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
+}
+
+resource "aws_vpc_security_group_egress_rule" "api_https" {
+  security_group_id = aws_security_group.api.id
+  description       = "HTTPS out: SSM, Secrets Manager, SQS, CloudWatch, KMS, the identity broker"
+  cidr_ipv4         = "0.0.0.0/0"
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
+}
+
+resource "aws_vpc_security_group_egress_rule" "api_dns_udp" {
+  for_each = toset(local.dns_cidrs)
+
+  security_group_id = aws_security_group.api.id
+  description       = "DNS to the VPC resolver"
+  cidr_ipv4         = each.value
+  ip_protocol       = "udp"
+  from_port         = 53
+  to_port           = 53
+}
+
+resource "aws_vpc_security_group_egress_rule" "api_dns_tcp" {
+  for_each = toset(local.dns_cidrs)
+
+  security_group_id = aws_security_group.api.id
+  description       = "DNS over TCP to the VPC resolver"
+  cidr_ipv4         = each.value
+  ip_protocol       = "tcp"
+  from_port         = 53
+  to_port           = 53
+}
+
+# The workers: the same, plus nothing inbound at all.
+
+resource "aws_vpc_security_group_egress_rule" "worker_to_db" {
+  security_group_id            = aws_security_group.worker.id
+  description                  = "PostgreSQL to the database, including the migration gate"
+  referenced_security_group_id = aws_security_group.db.id
+  ip_protocol                  = "tcp"
+  from_port                    = 5432
+  to_port                      = 5432
+}
+
+resource "aws_vpc_security_group_egress_rule" "worker_s3" {
+  security_group_id = aws_security_group.worker.id
+  description       = "HTTPS to S3 through the gateway endpoint"
+  prefix_list_id    = data.aws_ec2_managed_prefix_list.s3.id
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
+}
+
+resource "aws_vpc_security_group_egress_rule" "worker_https" {
+  security_group_id = aws_security_group.worker.id
+  description       = "HTTPS out: SSM, Secrets Manager, SQS, CloudWatch, KMS, the image registry"
+  cidr_ipv4         = "0.0.0.0/0"
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
+}
+
+resource "aws_vpc_security_group_egress_rule" "worker_dns_udp" {
+  for_each = toset(local.dns_cidrs)
+
+  security_group_id = aws_security_group.worker.id
+  description       = "DNS to the VPC resolver"
+  cidr_ipv4         = each.value
+  ip_protocol       = "udp"
+  from_port         = 53
+  to_port           = 53
+}
+
+resource "aws_vpc_security_group_egress_rule" "worker_dns_tcp" {
+  for_each = toset(local.dns_cidrs)
+
+  security_group_id = aws_security_group.worker.id
+  description       = "DNS over TCP to the VPC resolver"
+  cidr_ipv4         = each.value
+  ip_protocol       = "tcp"
+  from_port         = 53
+  to_port           = 53
+}
+
+# The forum: its own database access, its own bucket, DNS, 443 out.
+
+resource "aws_vpc_security_group_egress_rule" "forum_to_db" {
+  security_group_id            = aws_security_group.forum.id
+  description                  = "PostgreSQL to the database"
+  referenced_security_group_id = aws_security_group.db.id
+  ip_protocol                  = "tcp"
+  from_port                    = 5432
+  to_port                      = 5432
+}
+
+resource "aws_vpc_security_group_egress_rule" "forum_s3" {
+  security_group_id = aws_security_group.forum.id
+  description       = "HTTPS to S3 through the gateway endpoint"
+  prefix_list_id    = data.aws_ec2_managed_prefix_list.s3.id
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
+}
+
+resource "aws_vpc_security_group_egress_rule" "forum_https" {
+  security_group_id = aws_security_group.forum.id
+  description       = "HTTPS out: SSM, Secrets Manager, CloudWatch, KMS, the identity broker"
+  cidr_ipv4         = "0.0.0.0/0"
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
+}
+
+resource "aws_vpc_security_group_egress_rule" "forum_dns_udp" {
+  for_each = toset(local.dns_cidrs)
+
+  security_group_id = aws_security_group.forum.id
+  description       = "DNS to the VPC resolver"
+  cidr_ipv4         = each.value
+  ip_protocol       = "udp"
+  from_port         = 53
+  to_port           = 53
+}
+
+resource "aws_vpc_security_group_egress_rule" "forum_dns_tcp" {
+  for_each = toset(local.dns_cidrs)
+
+  security_group_id = aws_security_group.forum.id
+  description       = "DNS over TCP to the VPC resolver"
+  cidr_ipv4         = each.value
+  ip_protocol       = "tcp"
+  from_port         = 53
+  to_port           = 53
+}
+
 # --- RDS subnet group ------------------------------------------------------
 
 resource "aws_db_subnet_group" "this" {
