@@ -4,12 +4,15 @@
   import Button from '#lib/components/Button.svelte';
   import Check from '#lib/components/Check.svelte';
   import Table from '#lib/components/Table.svelte';
-  import { me, say } from '#lib/stub/db.svelte.ts';
+  import { audit, me, say } from '#lib/stub/db.svelte.ts';
   import { now } from '#lib/stub/data.ts';
   import { history } from './stub.ts';
 
   let ledger = $state([...history]);
-  let sure = $state(false);
+  // Consent twice before sending; the request says confirm_irreversible (api.md 5.1, decided 2026-12-17).
+  let first = $state(false);
+  let second = $state(false);
+  const grace = '7 days'; // platform setting erasure_grace_period, default P7D
   const marketing = $derived(ledger.filter((c) => c.purpose === 'marketing').at(-1)?.action);
 
   // POST /users/me/consents. The ledger is append-only.
@@ -18,17 +21,13 @@
     say(action === 'withdraw' ? 'Withdrawn. That processing stops.' : 'Consent recorded.');
   }
 
-  // POST /users/me/erasure and /users/me/erasure/cancel
+  // POST /users/me/erasure {"confirm_irreversible": true}. There is no cancel call.
   function erase() {
+    if (!first || !second) return say('422 validation: confirm both boxes.');
     const u = me();
     if (u) u.status = 'erasure_pending';
-    say('202 erasure queued. You can cancel during the grace period.');
-  }
-  function cancel() {
-    const u = me();
-    if (u) u.status = 'active';
-    sure = false;
-    say('Erasure cancelled.');
+    audit('user.erasure_request', 'user', { confirm_irreversible: true });
+    say('202 erasure queued. This cannot be undone from your account.');
   }
 </script>
 
@@ -48,16 +47,19 @@
   </Box>
   <Box title="Delete my account">
     {#if me()?.status === 'erasure_pending'}
-      <p>Erasure is pending. Your account is suspended.</p>
-      <Button onclick={cancel}>Cancel erasure</Button>
+      <p>Erasure is pending. Your account is suspended and will be erased after the grace period ({grace}).</p>
+      <p class="text-sm">You cannot stop it yourself. Only a platform administrator can, within the grace period. To ask, write to the privacy officer.</p>
     {:else}
       <ul class="list-disc pl-5 text-sm">
-        <li>Erased: profile, preferences, progress, forum authorship.</li>
+        <li>Erased: profile, preferences, progress, forum authorship. Your display name becomes "erased user".</li>
         <li>Kept: certificate serial and signature, and audit records for the legal period.</li>
         <li>An institution you linked to keeps its own copy.</li>
+        <li>It happens after a grace period of {grace}. You cannot cancel it from your account.</li>
       </ul>
-      <Check label="I have signed in again and want my account erased" bind:checked={sure} />
-      <Button disabled={!sure} onclick={erase}>Delete my account</Button>
+      <p class="text-sm">You will be asked to sign in again before the request is sent.</p>
+      <Check label="I want my account and personal data erased" bind:checked={first} />
+      {#if first}<Check label="I understand this is irreversible and I cannot cancel it" bind:checked={second} />{/if}
+      <Button disabled={!first || !second} onclick={erase}>Delete my account</Button>
     {/if}
   </Box>
 </Page>

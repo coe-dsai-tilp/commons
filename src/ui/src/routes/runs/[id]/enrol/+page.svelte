@@ -6,7 +6,7 @@
   import Box from '#lib/components/Box.svelte';
   import Button from '#lib/components/Button.svelte';
   import Select from '#lib/components/Select.svelte';
-  import { enrol, findRun, isEnrolled, say } from '#lib/stub/db.svelte.ts';
+  import { enrol, findRun, isEnrolled, me, say } from '#lib/stub/db.svelte.ts';
   import { notice } from './stub.ts';
 
   const run = $derived(findRun(page.params.id ?? '') ?? error(404, 'No such run'));
@@ -26,6 +26,7 @@
       <p>{notice.text[language as 'English' | 'Hindi']}</p>
       <p class="text-sm break-all">Version {notice.notice_version}<br />SHA-256 {notice.notice_sha256}</p>
     </Box>
+    {#if me()?.is_minor}<p>You are under 18. Your guardian ({me()?.guardian_email}) gets an email naming this run when you enrol.</p>{/if}
     <div class="flex gap-2">
       <Button onclick={accept}>Accept and enrol</Button>
       <Button onclick={() => say('Declined. Only the decline is recorded. No enrolment.')}>Decline</Button>

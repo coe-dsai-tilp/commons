@@ -8,7 +8,7 @@
   import Check from '#lib/components/Check.svelte';
   import Table from '#lib/components/Table.svelte';
   import Guard from '#lib/components/Guard.svelte';
-  import { findRun, say } from '#lib/stub/db.svelte.ts';
+  import { db, failJob, findRun, say } from '#lib/stub/db.svelte.ts';
   import { items, now } from '#lib/stub/data.ts';
   import { history, jobs } from './stub.ts';
 
@@ -19,6 +19,7 @@
   let note = $state('');
   let commit = $state('');
   let drop = $state(false);
+  let breaks = $state(false);
   let times: Record<string, { starts_at: string; ends_at: string }> = $state({});
   const slot = (id: string) => (times[id] ??= { starts_at: '', ends_at: '' });
   $effect.pre(() => list.forEach((i) => slot(i.item_id)));
@@ -28,6 +29,11 @@
     if (!note.trim()) return say('422 validation: a note is required.');
     if (kind === 'forge' && !/^[0-9a-f]{40}$/.test(commit)) return say('422 validation: give a full 40 character commit SHA on a protected branch.');
     if (drop) return say('409 item-ids-in-use: a used item is missing. Mark it hidden instead.');
+    if (breaks && kind !== 'schedule') {
+      failJob(run, 'revision.build', 'manifest.json: item a3f-0b4-03 has no title');
+      note = '';
+      return say('The build failed and was rolled back. No new revision. See Jobs and your notices.');
+    }
     if (kind === 'schedule') {
       const bad = Object.entries(times).find(([, t]) => t.starts_at && t.ends_at && t.ends_at <= t.starts_at);
       if (bad) return say(`422 validation: ${bad[0]} ends before it starts.`);
@@ -48,6 +54,7 @@
       <label class="block text-sm">Course bundle <input type="file" accept=".zip" /></label>
       <p class="text-sm">Sent in parts. Checked for unsafe paths, size, file types, malware and accessibility.</p>
       <Check label="Prototype: this bundle drops an item learners have used" bind:checked={drop} />
+      <Check label="Prototype: this build fails" bind:checked={breaks} />
       <Button onclick={() => append('bundle')}>Upload and build</Button>
     </Box>
     <Box title="Build from the repository">
@@ -71,9 +78,12 @@
       <Button onclick={() => append('schedule')}>Save schedule</Button>
     </Box>
     <Box title="Jobs">
-      <Table caption="Build jobs" head={['Job', 'Kind', 'Status', 'Warnings']}>
-        {#each queue as j (j.id)}<tr><td>{j.id}</td><td>{j.kind}</td><td>{j.status}</td><td>{j.warnings}</td></tr>{/each}
+      <Table caption="Build jobs" head={['Job', 'Kind', 'Status', 'Warnings or failure']}>
+        {#each [...db.jobs.filter((j) => j.run === run.id), ...queue] as j (j.id)}
+          <tr><td>{j.id}</td><td>{j.kind}</td><td>{j.status}</td><td>{'trace' in j && j.trace ? `Rolled back. ${j.trace}` : j.warnings}</td></tr>
+        {/each}
       </Table>
+      <p class="text-sm">A failed job is rolled back and you get a notice. There is no retry button: upload or build again.</p>
     </Box>
     <Box title="Revisions (append only)">
       <Table caption="Revisions" head={['Rev', 'When', 'By', 'Note']}>

@@ -32,8 +32,14 @@
 <Page title="Users" scenarios="02, 08, 09">
   <Guard need="user.read">
     <Select label="User" options={Object.keys(db.users)} bind:value={id} />
-    <Box title={user.legal_name ?? id}>
-      <p>{user.email}. Born {user.date_of_birth ?? 'not set'}. Status {user.status}.</p>
+    <Box title="{user.display_name} ({user.legal_name ?? 'no legal name yet'})">
+      <dl class="grid grid-cols-[max-content_1fr] gap-x-4 text-sm">
+        <dt>Email</dt><dd>{user.email}</dd>
+        <dt>Born</dt><dd>{user.date_of_birth ?? 'not set'}{user.is_minor ? ' (minor)' : ''}</dd>
+        {#if user.is_minor}<dt>Guardian</dt><dd>{user.guardian_email}</dd>{/if}
+        <dt>Status</dt><dd>{user.status}</dd>
+      </dl>
+      {#if user.status === 'erasure_pending'}<p class="text-sm">Erasure pending. It can be stopped only within the grace period, by hand (docs/sop-erasure-cancel.md).</p>{/if}
     </Box>
     {#if can('user.suspend')}
       <Input label="Reason" bind:value={reason} />

@@ -3,8 +3,7 @@
   import { page } from '$app/state';
   import Page from '#lib/components/Page.svelte';
   import Box from '#lib/components/Box.svelte';
-  import Button from '#lib/components/Button.svelte';
-  import { enrolmentFor, findRun, hidden, isEnrolled, isStaff, me, readable, say } from '#lib/stub/db.svelte.ts';
+    import { enrolmentFor, findRun, forum, hidden, isEnrolled, isStaff, me, readable } from '#lib/stub/db.svelte.ts';
   import { items } from '#lib/stub/data.ts';
 
   const run = $derived(findRun(page.params.id ?? '') ?? error(404, 'No such run'));
@@ -23,7 +22,7 @@
         <dt>Ends</dt><dd>{run.ends_at ?? 'self-paced'}</dd>
         <dt>Enrolment</dt><dd>{run.enrol_opens_at} to {run.enrol_closes_at}</dd>
         <dt>Language</dt><dd>{String(run.meta?.language ?? 'en')}</dd>
-        <dt>Certificate</dt><dd>Pass mark {String(run.certificate_rules?.pass_mark ?? 'none')}. All items done.</dd>
+        <dt>Certificate</dt><dd>None issued yet. Certificates need quizzes, which are future work.</dd>
         <dt>Access</dt><dd>{run.access_mode}{run.access_audience ? `, ${run.access_audience}` : ''}</dd>
       </dl>
       {#if isEnrolled(run.id)}
@@ -33,7 +32,10 @@
       {:else}
         <p><a class="underline" href="/runs/{run.id}/enrol">Enrol in this run</a></p>
       {/if}
-      <p><a class="underline" href="/runs/{run.id}/forum">Forum</a>{#if isStaff()} | <a class="underline" href="/staff/runs/{run.id}">Manage</a>{/if}</p>
+      <p>
+        <a class="underline" href={forum.discussion(run)}>Discussion (forum service)</a>
+        {#if isStaff()} | <a class="underline" href="/staff/runs/{run.id}">Manage this run</a>{/if}
+      </p>
     </Box>
     {#each modules as m (m)}
       <Box title={m}>
@@ -48,6 +50,6 @@
         </ul>
       </Box>
     {/each}
-    <Button onclick={() => say('Reported. The authors of this run are told.')}>Report an accessibility problem</Button>
+    <p class="text-sm">Found a problem in an item? Open it and use "Report a problem".</p>
   {/if}
 </Page>

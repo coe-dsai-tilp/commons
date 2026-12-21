@@ -18,7 +18,7 @@
   <p>Sign in goes to the OIDC provider. In this prototype, pick who comes back.</p>
   <div class="flex flex-wrap gap-2">
     {#each Object.values(db.users) as u (u.id)}
-      <Button onclick={() => signIn(u.id)}>{u.id}: {u.legal_name}</Button>
+      <Button onclick={() => signIn(u.id)}>{u.id}: {u.display_name}</Button>
     {/each}
   </div>
 </Page>

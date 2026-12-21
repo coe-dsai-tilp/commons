@@ -4,7 +4,8 @@
   import Button from '#lib/components/Button.svelte';
   import Input from '#lib/components/Input.svelte';
   import Guard from '#lib/components/Guard.svelte';
-  import { db, say } from '#lib/stub/db.svelte.ts';
+  import Table from '#lib/components/Table.svelte';
+  import { can, current, db, say } from '#lib/stub/db.svelte.ts';
   import { now, org } from '#lib/stub/data.ts';
 
   let slug = $state('');
@@ -24,15 +25,24 @@
 </script>
 
 <Page title="Courses" scenarios="04, 14">
-  <Guard need="course.create">
-    <ul class="list-disc pl-5">
-      {#each db.courses as c (c.id)}<li><a class="underline" href="/courses/{c.slug}">{c.title}</a> ({c.code})</li>{/each}
-    </ul>
-    <Box title="New course in {org.name}">
-      <Input label="Slug" bind:value={slug} />
-      <Input label="Title" bind:value={title} />
-      <Input label="Summary" bind:value={summary} />
-      <Button onclick={create}>Create course</Button>
-    </Box>
+  <Guard need="course.update">
+    <!-- GET /orgs/{id}/courses: holders of course.update also see Courses with no current Run (api.md 5.3). -->
+    <Table caption="Courses of {org.name}" head={['Course', 'Code', 'Current runs', 'Note']}>
+      {#each db.courses as c (c.id)}
+        {@const n = db.runs.filter((r) => r.course.id === c.id && current(r)).length}
+        <tr>
+          <td><a class="underline" href="/courses/{c.slug}">{c.title}</a></td><td>{c.code}</td><td>{n}</td>
+          <td>{n ? '' : 'No current run. Hidden from the public catalogue.'}</td>
+        </tr>
+      {/each}
+    </Table>
+    {#if can('course.create')}
+      <Box title="New course in {org.name}">
+        <Input label="Slug" bind:value={slug} />
+        <Input label="Title" bind:value={title} />
+        <Input label="Summary" bind:value={summary} />
+        <Button onclick={create}>Create course</Button>
+      </Box>
+    {/if}
   </Guard>
 </Page>

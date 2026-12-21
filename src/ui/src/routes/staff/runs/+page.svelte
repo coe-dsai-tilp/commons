@@ -13,7 +13,11 @@
   let status = $state('');
   let name = $state('');
   let forkOf = $state('');
+  // GET /runs?status= : the Runs the caller works on, newest first.
   const list = $derived(db.runs.filter((r) => !status || r.status === status));
+  const toApprove = $derived(can('run.approve') ? db.runs.filter((r) => r.status === 'submitted') : []);
+  const sentBack = $derived(can('run.write') ? db.runs.filter((r) => r.status === 'draft' && db.rejections[r.id]) : []);
+  const failed = $derived(db.jobs.filter((j) => j.status === 'failed'));
 
   // POST /courses/{course}/runs
   function create() {
@@ -28,20 +32,34 @@
 
 <Page title="Staff: runs" scenarios="04a, 12, 14">
   {#if isStaff()}
-    <Select label="Status" options={['', 'draft', 'submitted', 'scheduled', 'enrolling', 'running', 'closed', 'archived', 'suspended']} bind:value={status} />
-    <Table caption="Runs you can manage" head={['Run', 'Id', 'Status', 'Access', 'Rev']}>
-      {#each list as r (r.id)}
-        <tr>
-          <td><a class="underline" href="/staff/runs/{r.id}">{r.name}</a></td>
-          <td>{r.short}</td><td>{r.status}</td><td>{r.access_mode}</td><td>{r.current_rev ?? '-'}</td>
-        </tr>
-      {/each}
-    </Table>
+    {#if toApprove.length || sentBack.length || failed.length}
+      <Box title="Needs your attention">
+        <ul class="list-disc pl-5">
+          {#each toApprove as r (r.id)}<li>Waiting for approval: <a class="underline" href="/staff/runs/{r.id}">{r.name}</a></li>{/each}
+          {#each sentBack as r (r.id)}<li>Sent back to draft: <a class="underline" href="/staff/runs/{r.id}">{r.name}</a>. Reason: {db.rejections[r.id].reason}</li>{/each}
+          {#each failed as j (j.id)}<li>Failed job {j.kind} on <a class="underline" href="/staff/runs/{j.run}/revisions">{db.runs.find((r) => r.id === j.run)?.name}</a>, rolled back</li>{/each}
+        </ul>
+      </Box>
+    {/if}
+    <Box title="All runs you work on">
+      <Select label="Filter by status" options={['', 'draft', 'submitted', 'scheduled', 'enrolling', 'running', 'closed', 'archived', 'suspended']} bind:value={status} />
+      <Table caption="Runs you can manage" head={['Run', 'Course', 'Id', 'Status', 'Access', 'Rev']}>
+        {#each list as r (r.id)}
+          <tr>
+            <td><a class="underline" href="/staff/runs/{r.id}">{r.name}</a></td>
+            <td>{r.course.title}</td><td>{r.short}</td><td>{r.status}</td><td>{r.access_mode}</td><td>{r.current_rev ?? '-'}</td>
+          </tr>
+        {:else}
+          <tr><td colspan="6">No run has that status.</td></tr>
+        {/each}
+      </Table>
+    </Box>
     {#if can('run.create')}
       <Box title="New run of Data literacy">
         <Input label="Name" bind:value={name} />
         <Select label="Copy repository from (optional)" options={['', ...db.runs.map((r) => r.short)]} bind:value={forkOf} />
         <Button onclick={create}>Create draft</Button>
+        <p class="text-sm">You become its author and course moderator.</p>
       </Box>
     {/if}
   {:else}

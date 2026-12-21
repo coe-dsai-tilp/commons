@@ -4,7 +4,7 @@
   import Page from '#lib/components/Page.svelte';
   import Box from '#lib/components/Box.svelte';
   import Button from '#lib/components/Button.svelte';
-  import { db, findRun, isEnrolled, openThread, readable, say } from '#lib/stub/db.svelte.ts';
+  import { db, findRun, forum, isEnrolled, readable, say } from '#lib/stub/db.svelte.ts';
   import { items } from '#lib/stub/data.ts';
 
   const run = $derived(findRun(page.params.id ?? '') ?? error(404, 'No such run'));
@@ -58,7 +58,7 @@
         <span>State: {db.progress[item.item_id] ?? 'not_started'}</span>
       </div>
     {/if}
-    <Button onclick={() => openThread('content_report', `Accessibility: ${item.title}`)}>Report an accessibility problem</Button>
+    <p><a class="underline" href={forum.problem(run, item.item_id)}>Report a problem with this item (forum service)</a></p>
   {/if}
   <nav aria-label="Items" class="flex justify-between">
     {#if all[at - 1]}<a class="underline" href="/runs/{run.id}/items/{all[at - 1].item_id}">Previous</a>{:else}<span></span>{/if}
