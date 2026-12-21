@@ -109,6 +109,9 @@ Ordered by severity, then number.
 
 > HARSH/RIYA (2026-12-21): Implemented as option 1 in `modules/network/main.tf`: explicit egress per group, the edge to the API on 8080 and the forum on 8081, api/worker/forum to the db group on 5432, 443 to the S3 managed prefix list, 443 to the internet through the NAT, and DNS to the VPC resolver. Nothing else. Recorded as decision D19 and marked there as implemented pending your approval, because X1 has no decision line. Two connections we did not open, which need a decision: the forum calling the API, and the API calling the forum (`docs/api-internal.md` sections 1 and 5). The forum cannot work without them, and `docs/architecture.md` does not list them.
 
+> BVR: Two connections we did not open: Yes, they need
+> to be opened up.
+
 ### X2. The origin is locked by IP only
 
 **Severity:** High  
@@ -179,6 +182,52 @@ Ordered by severity, then number.
 
 > HARSH/RIYA (2026-12-21): Rationale: PITR, automated backups, patch windows, and a restore path that does not depend on a script we wrote and never ran. On a server we run, the same thing is a timer, a WAL archive, a restore script and a drill, and the review's own finding was that nobody had written the first three. Break-even, honestly: at the pilot's size the RDS premium is a small monthly number and self-hosting costs hours of attention every month, so it does not break even on price at any pilot load. It inverts only at a scale where someone is paid to run Postgres anyway, and that is the point to revisit it, not a load figure we can defend today. Two numbers we are deliberately not quoting from memory: the instance-hour difference and the storage delta. Both need the price list before anyone repeats them.
 
+> BVR: “self-hosting costs hours of attention every
+> month”--I disagree.
+>
+> I’d elaborate it as: A self-hosted Postgres costs hours
+> every month: patching, backups, restore drills,
+> major-version upgrades, disk growth and monitoring.
+>
+> - Patching and major upgrades: Postgres minor releases
+>   are infrequent, and a breaking major upgrade needs
+>   human work on RDS too. RDS only helps a little here,
+>   by taking a snapshot before the upgrade.
+> - Disk growth: At pilot volume this isn't a live
+>   concern.
+> - Monitoring: Postgres itself rarely fails. I'd still
+>   watch for failures of the host and the disk.
+> - Restore Drills: One restore into a scratch database,
+>   done once and then after any change to the dump
+>   script, is enough.
+> - Dumps: Remember the three gaps:
+>   - If the dump lands on the same disk as the database,
+>     one disk failure loses both. It needs to go
+>     off-host, for example to S3.
+>   - The dump contains minors' data, so it must be
+>     encrypted and access-controlled.
+>   - A dump gives you recovery to the last dump, not to
+>     a point in time. If the pilot can lose a day of
+>     data, that's acceptable. That should be a written
+>     decision.
+>   - A cron job that fails does so silently.  So use a
+>     `system.timerd` instead.  Timestamp the dumps,
+>     prune the least recent by logic.
+> - A full disk is the one hard failure. On EBS, a full
+>   volume stops Postgres. A single disk-usage alert
+>   avoids it, and you don't need dashboards.
+> 
+> Net position:
+>
+> Self-hosting is fine for a pilot if three things are
+> in place:
+> 1. Encrypted dumps copied off-host.
+> 2. One tested restore.
+> 3. Health checks that cover backup age and disk usage.
+>
+> With those, the gap with RDS is mostly PITR and the
+> compliance story.  We can deal with that later.
+
 ### X6. Backups do not go to the private storage bucket
 
 **Severity:** Medium  
@@ -195,7 +244,37 @@ Ordered by severity, then number.
 > BVR: @Harsh/Riya: With a self hosted PGSQL, this
 > would be just another systemd.timer or cronjob?
 
-> HARSH/RIYA (2026-12-21): Yes, and that is the cost. A systemd timer running pg_dump gives periodic dumps and nothing else: no point in time, no WAL, no verification, no copy off the box. Matching the seven-day PITR in D9 means a timer for the base backup, continuous WAL archiving, a retention pruner, a restore script that has actually been run, and an alarm for when archiving stops. Four moving parts and someone who notices when they break, against one setting on RDS.
+> HARSH/RIYA (2026-12-21): Yes, and that is the cost. A
+> systemd timer running pg_dump gives periodic dumps
+> and nothing else: no point in time, no WAL, no
+> verification, no copy off the box. Matching the
+> seven-day PITR in D9 means a timer for the base
+> backup, continuous WAL archiving, a retention pruner,
+> a restore script that has actually been run, and an
+> alarm for when archiving stops. Four moving parts and
+> someone who notices when they break, against one
+> setting on RDS.
+
+> BVR: Right. But.
+>
+> Consider the following design. 
+>
+> 1. Keep 48 half-hourly backups (for a day). 
+> 2. Keep 49 3-hourly backups (for a week).
+> 3. Keep 31 daily backups (for a month earlier).
+> 4. Keep 52 weekly backups (for a year earlier).
+> 5. Keep 6-monthly backups otherwise.
+>
+> 1,2,3,4: Glacier IR : about 180 copies
+>
+> 5: Glacier Deep Archive : inserted once every six
+> months.
+>
+> compressed db dumps, timestamped, and pruned by least
+> recent principle.
+> 
+> “someone who notices when they break”: that’s what we
+> are defending against, as designers/architects.
 
 ### X7. Cloudflare does not read the public prefix. The edge serves it.
 
