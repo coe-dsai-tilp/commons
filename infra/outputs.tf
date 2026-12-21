@@ -36,12 +36,14 @@ output "db_credentials_secret_arns" {
 }
 
 output "bucket_names" {
-  description = "The four buckets. All private; the public content path is a prefix inside the content bucket."
+  description = "The six buckets. All private; the public content path is a prefix inside the content bucket. access_logs and logpush are SSE-S3 because the services that write them cannot use the key."
   value = {
-    uploads = module.storage.bucket_uploads_id
-    content = module.storage.bucket_content_id
-    forum   = module.storage.bucket_forum_id
-    archive = module.storage.bucket_archive_id
+    uploads     = module.storage.bucket_uploads_id
+    content     = module.storage.bucket_content_id
+    forum       = module.storage.bucket_forum_id
+    archive     = module.storage.bucket_archive_id
+    access_logs = module.storage.bucket_access_logs_id
+    logpush     = module.storage.bucket_logpush_id
   }
 }
 
@@ -78,4 +80,14 @@ output "migration_gate_document" {
 output "maintenance_document" {
   description = "SSM document the hourly maintenance schedule invokes."
   value       = module.maintenance.maintenance_document_name
+}
+
+output "session_preferences_document" {
+  description = "SSM Session Manager preferences document. Pass it as --document-name when starting a session, or the session is not logged."
+  value       = module.compute.session_preferences_document
+}
+
+output "ssm_session_log_group" {
+  description = "CloudWatch log group holding every SSM session transcript."
+  value       = module.compute.ssm_session_log_group
 }
