@@ -112,6 +112,8 @@ Ordered by severity, then number.
 > BVR: Two connections we did not open: Yes, they need
 > to be opened up.
 
+> HARSH/RIYA (2026-12-22): Opened. Three rules in `modules/network/main.tf`, each on both sides, because a connection needs the rule on the host that starts it and on the host that answers: the forum to the API on 8080 (`docs/api-internal.md` section 1: permissions, run scope, user lookup, notices), the API to the forum on 8081 (section 5: the staff note when a Run is rejected), and the workers to the forum on 8081 (section 5: the erasure, which runs on the worker because that is the host the `user.erasure` job runs on). D19 is corrected to match: it recorded all three as not opened.
+
 ### X2. The origin is locked by IP only
 
 **Severity:** High  
@@ -228,6 +230,8 @@ Ordered by severity, then number.
 > With those, the gap with RDS is mostly PITR and the
 > compliance story.  We can deal with that later.
 
+> HARSH/RIYA (2026-12-22): Taken, and the line above is withdrawn: "self-hosting costs hours of attention every month" was the wrong way to put it. The breakdown is right and most of it is the same work on RDS. If the database team chooses a server we run, the infra position is sir's three conditions and nothing more: encrypted dumps copied off host, one tested restore, and health checks on backup age and disk usage. What that path gives up is PITR: recovery is to the last dump, so losing a day of data has to be a written acceptance rather than an accident. Whether the pilot runs RDS or a server we run is Keshav's and Rabeeh's call, not infra's, and this tree stays on RDS until they make it.
+
 ### X6. Backups do not go to the private storage bucket
 
 **Severity:** Medium  
@@ -275,6 +279,8 @@ Ordered by severity, then number.
 > 
 > “someone who notices when they break”: that’s what we
 > are defending against, as designers/architects.
+
+> HARSH/RIYA (2026-12-22): Adopted as the design, replacing the "four moving parts and someone who notices" answer above. The rotation is 48 half-hourly copies (a day), 49 three-hourly (a week), 31 daily (a month), 52 weekly (a year), and one every six months beyond that: about 180 objects in Glacier Instant Retrieval, with the six-monthly ones in Deep Archive. Compressed, timestamped dumps, pruned by least recent. A systemd timer rather than a cron job, because a cron job that fails is silent and a failed timer shows in `systemctl --failed` and in the journal. The three gaps sir names are the acceptance: off-host, meaning the archive bucket the worker role already writes; encrypted, meaning the dump is encrypted before it leaves the host as well as SSE-KMS at rest, because the bucket key does not protect the file while it sits on the instance; and an RPO equal to the dump interval. A full EBS volume stops Postgres, so one disk-usage alarm, and one alarm on backup age. The plumbing is infra's; what a restore has to actually contain is the database team's.
 
 ### X7. Cloudflare does not read the public prefix. The edge serves it.
 
@@ -333,8 +339,9 @@ Ordered by severity, then number.
 
 > BVR:
 
+> HARSH/RIYA (2026-12-21): Built, option 1. The compute module creates a Session-type preferences document, `${name}-session-preferences`, streaming to `/aws/ssm/${name}/sessions` with a year of retention, plus the output that names it. Administrators have to pass `--document-name` or the session uses the AWS-managed default and is not logged; that is in `docs/deploy.md`. No instance permission was added, because the SSM service writes the log, not the instance, and `AmazonSSMManagedInstanceCore` already covers registration. Outbound 443 comes with X1. Not done: a customer-managed key on the log group, which would need a key policy for the SSM service. Decision D20. **Cross-reference (2026-12-22):** X9 has no addendum of its own in this log; D20 in `infra/docs/decisions.md` is the answer, and the code that implements it is `modules/compute/main.tf` (`aws_ssm_document.session_preferences` and `aws_cloudwatch_log_group.ssm_sessions`). A session started without `--document-name` is still not logged, which is a runbook step, not a Terraform one.
+
 ### X10. The diagram is out of date
-> HARSH/RIYA (2026-12-21): Built, option 1. The compute module creates a Session-type preferences document, `${name}-session-preferences`, streaming to `/aws/ssm/${name}/sessions` with a year of retention, plus the output that names it. Administrators have to pass `--document-name` or the session uses the AWS-managed default and is not logged; that is in `docs/deploy.md`. No instance permission was added, because the SSM service writes the log, not the instance, and `AmazonSSMManagedInstanceCore` already covers registration. Outbound 443 comes with X1. Not done: a customer-managed key on the log group, which would need a key policy for the SSM service. Decision D20.
 
 
 **Severity:** Low  
@@ -419,8 +426,9 @@ Ordered by severity, then number.
 
 > BVR (Decision): Option 1.
 
-## 3. Open questions
 > HARSH/RIYA (2026-12-21): Built. An `access-logs` bucket, SSE-S3, endpoint-only for object operations plus the log delivery service, with the archive lifecycle; the uploads, content and forum buckets log there; `archive` keeps SSE-KMS and the log-delivery statement is gone from the key policy. Decision D18. Not done: an alarm for when delivery stops.
+
+## 3. Open questions
 
 
 Some come from the tree's own docs. Some come from `architecture.md`, which lists five of its own at the end. Where it does, the question says so.
@@ -481,6 +489,8 @@ Which of these go through the NAT, which through endpoints, and is there a desti
 
 > HARSH/RIYA (2026-12-21): Two buckets, as assumed: `access-logs` (SSE-S3, endpoint-only plus the log delivery service) and `logpush` (SSE-S3, Cloudflare's role only). Unchanged by us and still open: where nginx and application logs go, the CloudWatch agent configuration, retention per stream, and the 3-2-1 copy.
 
+> HARSH/RIYA (2026-12-22): Answered and built. One log group per stream, a year each: `/<name>/edge/nginx-access`, `/<name>/edge/nginx-error`, `/<name>/<role>/app` and `/<name>/<role>/cloud-init`. The CloudWatch agent configuration is written at first boot by `modules/compute/user_data.sh.tftpl`, from a map in the module, so the group names in the agent cannot drift from the groups Terraform creates. The application log is `/var/log/commons/app.log`, created at boot; a service that writes only to stdout and the journal is not collected yet, and writing that file is the one thing this design asks of the application. Still open: the 3-2-1 copy (design decision 10). Not a proxy or application stream but fixed in the same pass: RDS's own exported `postgresql` and `upgrade` groups now have a year of retention instead of never expiring.
+
 ### Q6. Where does the identity broker run?
 
 The table says Keycloak, self-hosted, India region, proposed. The tree has no host, no database, no security group rule and no secret for it. The API needs to reach it. Is it in the pilot?
@@ -492,6 +502,8 @@ The table says Keycloak, self-hosted, India region, proposed. The tree has no ho
 `container_image` is empty by default, the migration gate refuses to run without it, and the tree has no registry. The README says no deploy pipeline exists. What registry, what build, and what pulls it onto each host?
 
 > BVR:
+
+> HARSH/RIYA (2026-12-22): The registry half is built, and only that half. `modules/registry` creates one ECR repository, `${name}/app`, with immutable tags, scan on push, untagged layers expired after seven days and the last thirty tagged images kept. Every instance role can pull from it and do nothing else with it. What is still open, and is not Terraform: who builds the image and what pushes it. The tag is the commit, so `container_image` is `<repository-url>:<commit>`, and an immutable tag cannot come to mean different bytes after a deploy.
 
 ### Q8. Does the pilot accept single points of failure?
 
@@ -538,6 +550,8 @@ D13 and the README: an SSM document on the worker, run by hand. A failed gate mu
 ## 4. Suggested order _(my suggestion, not decided)_
 
 Status on 2026-12-21. Decided: X2 (3), X3 (1), X7 (1), X10, X11 (2), X14 (1), Q1, Q2. Deferred: X13. With @Harsh/Riya: X4, X5, X6, X8, X12. No remark yet: X1, X9, Q3 to Q14 except as noted above.
+
+Status on 2026-12-22. X1 is answered and built: three internal connections. X9 carries its cross-reference to D20; its answer had been sitting under the X10 heading since the 21st, and X14's under section 3, and both are back with their items. X5 and X6 now take on sir's remarks of 2026-12-21 instead of arguing with them. Q5 and the registry half of Q7 are answered and built. Still with sir: X4, X8, X12, Q3, Q4 and Q14 for an acknowledgement; X13 and Q6 to Q13 for a decision. Still with the database team: X5 and X6, whose contents are theirs and whose plumbing is now written.
 
 1. Settle X1 first, since nothing else works without outbound rules, and run a first plan.
 2. Settle X4 and Q3 together (port 80 and the certificate).
