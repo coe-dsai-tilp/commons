@@ -167,6 +167,12 @@ instance. Final snapshot on delete. Snapshots encrypted with the RDS key.
 **These are targets, not guarantees.** Test them once with a real restore
 before anyone puts them in a policy document. `docs/deploy.md` has the drill.
 
+**If the database team moves to a self-hosted server**, this decision is not the
+backup plan any more. Sir's position on X5 and X6 (2026-12-21) is the plan then:
+encrypted dumps copied off host, one tested restore, health checks on backup age
+and disk usage, and the rotation in D10a. RPO becomes the dump interval, which is
+a written acceptance of losing up to a day, and PITR is what that path gives up.
+
 **Raise it:** 35 days is the RDS maximum. It costs storage, not a new resource.
 
 ---
@@ -185,6 +191,34 @@ design guesses one year for audit events and marks it "legal to confirm".
 but not immutable. If a records requirement says the archive cannot be deleted
 even by an administrator, that is `object_lock_enabled` on the bucket, and it
 has to be decided before the first object is written.
+
+---
+
+## D10a. The dump rotation, if the database is self-hosted
+
+**Source:** sir's remark on X6, 2026-12-21, adopted 2026-12-22. This is the
+design for the case D1 does not cover: a PostgreSQL server we run.
+
+| Tier | Kept | Copies |
+|---|---|---|
+| half-hourly | one day | 48 |
+| three-hourly | one week | 49 |
+| daily | one month earlier | 31 |
+| weekly | one year earlier | 52 |
+| six-monthly | beyond that | one per six months |
+
+About 180 objects in Glacier Instant Retrieval, and the six-monthly copies in
+Glacier Deep Archive. Compressed, timestamped dumps, pruned by least recent.
+
+**Three conditions, not options:** the dump leaves the host (the archive
+bucket), it is encrypted before it does (SSE-KMS covers the bucket, not the
+file on the instance), and a health check covers backup age and disk usage.
+
+**A systemd timer, not a cron job.** A cron job that fails does so silently. A
+failed timer is in `systemctl --failed` and the journal.
+
+**Not built.** Nothing in this tree takes a dump yet. The rotation above is what
+the work implements if the database team chooses a server we run.
 
 ---
 
@@ -351,10 +385,20 @@ log. This is its recommended option, the one that keeps the design's "anything
 not listed is denied" rule; the alternative is allow-all egress on each group,
 which gives that rule up.
 
-**Not opened:** the forum calling the API, the API calling the forum, and the
-workers calling the forum's erasure endpoint, which `docs/api-internal.md`
-describes. `docs/architecture.md` does not list them. The forum cannot work
-without the first two, so this needs a decision.
+**The three internal connections are open (2026-12-22).** Sir answered X1 on
+2026-12-21: the two connections recorded here as not opened do need opening.
+`docs/architecture.md` still does not draw them, so they are recorded here:
+
+| From | To | Port | Why |
+|---|---|---|---|
+| forum | api | 8080 | `docs/api-internal.md` section 1: permissions, run scope, user lookup, notices |
+| api | forum | 8081 | section 5: the staff note when a Run is rejected |
+| worker | forum | 8081 | section 5: the erasure, which runs on the worker with the `user.erasure` job |
+
+Each is a rule on both sides, egress on the caller and ingress on the callee.
+The API now accepts 8080 from two groups, the edge and the forum, and the forum
+accepts 8081 from two, the edge and the API, plus the worker. Nothing else was
+widened.
 
 ---
 
@@ -392,3 +436,53 @@ served and streams it itself.
 
 **If the API turns out to need an existence check:** a `HeadObject` needs
 `s3:GetObject`, so grant it on the one prefix the check uses, not on the bucket.
+
+---
+
+## D22. Application and proxy logs go to CloudWatch, one group per stream
+
+**Was:** the CloudWatch agent policy was attached to every role and no agent
+configuration existed, so nginx, application and cloud-init logs never left the
+host. Q5 in `archive/docs/infra-audit-log.md`.
+
+**Now:** `modules/compute` creates the log groups and writes the agent
+configuration at first boot. A year of retention each, per stream, so one noisy
+stream cannot shorten another's retention:
+
+| Group | Written by |
+|---|---|
+| `/<name>/edge/nginx-access` | nginx, edge only |
+| `/<name>/edge/nginx-error` | nginx, edge only |
+| `/<name>/<role>/app` | the service, on all four hosts |
+| `/<name>/<role>/cloud-init` | cloud-init, on all four hosts |
+
+**The application's half of the contract:** it writes `/var/log/commons/app.log`,
+created at boot. A service that logs only to stdout and the journal is not
+collected yet.
+
+**The agent failing must not fail the boot.** The install and the start are both
+guarded: a host whose agent did not start keeps its logs on disk and stays
+reachable over SSM.
+
+**Not done:** the 3-2-1 copy (design decision 10), and rotation of the files
+themselves. `cloud-init-output.log` is the one that grows fastest.
+
+---
+
+## D23. The image lives in one ECR repository
+
+**Was:** `container_image` was a free string and no registry existed, so the
+gate refused to run and nothing said where an image should come from. Q7.
+
+**Now:** `modules/registry` creates `${name}/app`: private, immutable tags, scan
+on push, untagged layers expired after seven days, the last thirty tagged images
+kept. Every instance role can pull from it and do nothing else there.
+
+**Why immutable tags:** a tag that can be moved means a redeploy can ship
+different bytes under the name that was tested. The tag is the commit, so
+`container_image` is `<repository-url>:<commit>`.
+
+**Not done, and not Terraform:** the build and the push. That is the
+application repository's pipeline, and until it exists the image is built and
+pushed by hand. A deploy pipeline that replaces the running image is also still
+missing; the gate is an SSM document somebody runs.
