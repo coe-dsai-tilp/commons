@@ -165,12 +165,23 @@ resource "aws_route_table_association" "database" {
 # --- Endpoints -------------------------------------------------------------
 
 # Gateway endpoint for S3: free, and it keeps content traffic off the NAT
-# gateway. The bucket policy on the content bucket can require it.
+# gateway. The bucket policy on the content bucket requires it.
+#
+# The public route table is associated too, and it has to be: the edge runs in a
+# public subnet, it is the one service that reads content bytes (decision D5),
+# and the content bucket's policy refuses object access that does not arrive
+# through this endpoint. Without this association every content request from
+# the edge is a 403, which is a quiet way to ship a broken platform: the
+# instances are healthy, the DNS resolves, and every gated file 403s.
 resource "aws_vpc_endpoint" "s3" {
   vpc_id            = aws_vpc.this.id
   service_name      = "com.amazonaws.${data.aws_region.current.region}.s3"
   vpc_endpoint_type = "Gateway"
-  route_table_ids   = concat(aws_route_table.private[*].id, [aws_route_table.database.id])
+  route_table_ids = concat(
+    [aws_route_table.public.id],
+    aws_route_table.private[*].id,
+    [aws_route_table.database.id],
+  )
 
   tags = merge(var.tags, { Name = "${var.name}-s3" })
 }
@@ -273,6 +284,18 @@ resource "aws_vpc_security_group_ingress_rule" "api_from_edge" {
   to_port                      = 8080
 }
 
+# docs/api-internal.md section 1: the forum calls Core for permissions, run
+# scope, user lookup and notices. Sir's remark on X1 settled that this is a
+# connection the design needs and the tree was missing.
+resource "aws_vpc_security_group_ingress_rule" "api_from_forum" {
+  security_group_id            = aws_security_group.api.id
+  description                  = "HTTP from the forum, for the internal API calls"
+  referenced_security_group_id = aws_security_group.forum.id
+  ip_protocol                  = "tcp"
+  from_port                    = 8080
+  to_port                      = 8080
+}
+
 resource "aws_security_group" "worker" {
   name        = "${var.name}-worker"
   description = "Workers: no inbound at all, they only poll"
@@ -293,6 +316,27 @@ resource "aws_vpc_security_group_ingress_rule" "forum_from_edge" {
   security_group_id            = aws_security_group.forum.id
   description                  = "HTTP from the reverse proxy"
   referenced_security_group_id = aws_security_group.edge.id
+  ip_protocol                  = "tcp"
+  from_port                    = 8081
+  to_port                      = 8081
+}
+
+# docs/api-internal.md section 5: Core calls the forum to post a staff note when
+# a Run is rejected, and to run an erasure. The erasure call is made by the
+# worker, because that is the host the user.erasure job runs on.
+resource "aws_vpc_security_group_ingress_rule" "forum_from_api" {
+  security_group_id            = aws_security_group.forum.id
+  description                  = "HTTP from the API, for the internal notes call"
+  referenced_security_group_id = aws_security_group.api.id
+  ip_protocol                  = "tcp"
+  from_port                    = 8081
+  to_port                      = 8081
+}
+
+resource "aws_vpc_security_group_ingress_rule" "forum_from_worker" {
+  security_group_id            = aws_security_group.forum.id
+  description                  = "HTTP from the workers, for the erasure call"
+  referenced_security_group_id = aws_security_group.worker.id
   ip_protocol                  = "tcp"
   from_port                    = 8081
   to_port                      = 8081
@@ -346,11 +390,11 @@ resource "aws_vpc_security_group_ingress_rule" "db_from_forum" {
 # Secrets Manager, SQS, CloudWatch, KMS, the identity broker, the certificate
 # authority and OS package updates through the NAT.
 #
-# Not opened here, because docs/architecture.md does not list them and the
-# review did not ask: the forum calling the API, the API calling the forum, and
-# the workers calling the forum's erasure endpoint (docs/api-internal.md
-# sections 1 and 5). The forum cannot work without the first two. That is a
-# decision, not an oversight.
+# The three internal connections are opened here, on sir's remark on X1
+# (2026-12-21): the forum calls the API on 8080 (docs/api-internal.md section
+# 1), the API calls the forum on 8081 (section 5, the staff note), and the
+# workers call the forum on 8081 (section 5, the erasure). docs/architecture.md
+# does not draw them; decision D19 records them.
 
 data "aws_ec2_managed_prefix_list" "s3" {
   name = "com.amazonaws.${data.aws_region.current.region}.s3"
@@ -434,6 +478,15 @@ resource "aws_vpc_security_group_egress_rule" "api_to_db" {
   to_port                      = 5432
 }
 
+resource "aws_vpc_security_group_egress_rule" "api_to_forum" {
+  security_group_id            = aws_security_group.api.id
+  description                  = "HTTP to the forum, for the internal staff note call"
+  referenced_security_group_id = aws_security_group.forum.id
+  ip_protocol                  = "tcp"
+  from_port                    = 8081
+  to_port                      = 8081
+}
+
 resource "aws_vpc_security_group_egress_rule" "api_s3" {
   security_group_id = aws_security_group.api.id
   description       = "HTTPS to S3 through the gateway endpoint"
@@ -485,6 +538,15 @@ resource "aws_vpc_security_group_egress_rule" "worker_to_db" {
   to_port                      = 5432
 }
 
+resource "aws_vpc_security_group_egress_rule" "worker_to_forum" {
+  security_group_id            = aws_security_group.worker.id
+  description                  = "HTTP to the forum, for the erasure call"
+  referenced_security_group_id = aws_security_group.forum.id
+  ip_protocol                  = "tcp"
+  from_port                    = 8081
+  to_port                      = 8081
+}
+
 resource "aws_vpc_security_group_egress_rule" "worker_s3" {
   security_group_id = aws_security_group.worker.id
   description       = "HTTPS to S3 through the gateway endpoint"
@@ -534,6 +596,15 @@ resource "aws_vpc_security_group_egress_rule" "forum_to_db" {
   ip_protocol                  = "tcp"
   from_port                    = 5432
   to_port                      = 5432
+}
+
+resource "aws_vpc_security_group_egress_rule" "forum_to_api" {
+  security_group_id            = aws_security_group.forum.id
+  description                  = "HTTP from the forum to the API, for the internal calls"
+  referenced_security_group_id = aws_security_group.api.id
+  ip_protocol                  = "tcp"
+  from_port                    = 8080
+  to_port                      = 8080
 }
 
 resource "aws_vpc_security_group_egress_rule" "forum_s3" {
