@@ -162,3 +162,16 @@ Answered 2026-12-15: 3 (RBAC stays in Core), 4 (no cache now), 5 (the forum keep
 - No deployment, hosting or network layout is chosen.
 - The later candidates (notifications, audit intake, assessment) are not scheduled.
 - How the forum behaves when Core is down is being worked out in the scenarios.
+
+## 11. Content search
+
+Content search finds material inside Runs, such as a page, a slide or a moment in a video, by meaning and by keyword. It is separate from catalogue search (`POST /courses/search`), which finds Courses.
+
+It is built in the [pgdb](https://github.com/coe-dsai-tilp/pgdb) repository. Version 0.1.0 shares Core's database. It is being revamped so that search is an independent service with its own database, like the forum.
+
+Core stays the authority for content and permissions. Not decided yet:
+
+- How search gets content and changes from Core.
+- How search knows what a caller may see.
+
+The details will be in pgdb once decided.

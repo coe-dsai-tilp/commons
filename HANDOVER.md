@@ -178,6 +178,8 @@ Recorded decisions, from the user:
    role and four calls). Out of scope for `src/`.
 10. Future, by decision: certificates (C-01), guardian model, HEI verification,
     quizzes, public certificate verification. See `docs/future.md`.
+11. Content search (pgdb): moving to its own database. How it gets content and
+    permissions from Core is open. See `docs/services-split.md`, section 11.
 
 ## Pitfalls
 
