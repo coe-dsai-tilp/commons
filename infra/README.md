@@ -14,11 +14,12 @@ Checks at the bottom.
 
 | Layer | Resources |
 |---|---|
-| Network | VPC, two public subnets for the edge, two private subnets for the API, workers and forum, two isolated database subnets with no route to the internet, one NAT gateway, S3 gateway endpoint, flow logs to CloudWatch. Egress is explicit per security group: the edge to the API and forum ports, each service to the database on 5432, 443 to the S3 prefix list, 443 out through the NAT, DNS to the VPC resolver |
+| Network | VPC, two public subnets for the edge, two private subnets for the API, workers and forum, two isolated database subnets with no route to the internet, one NAT gateway, S3 gateway endpoint associated with every route table including the public one, flow logs to CloudWatch. Egress is explicit per security group: the edge to the API and forum ports, each service to the database on 5432, the three internal calls (forum to API 8080, API to forum 8081, worker to forum 8081), 443 to the S3 prefix list, 443 out through the NAT, DNS to the VPC resolver |
 | Database | RDS PostgreSQL 16, single instance, two databases (`commons`, `forum`), a parameter group pinned to `Asia/Kolkata`, 7-day PITR, enhanced monitoring, performance insights, alarms |
 | Storage | `uploads`, `content`, `forum`, `archive` buckets on one SSE-KMS key, plus `access-logs` and `logpush` on SSE-S3. All private, all refusing object access from outside the VPC endpoint except the two log buckets, which have to accept a service writer. Incomplete multipart uploads abort after 7 days everywhere |
 | Queue | One standard queue plus a dead-letter queue, long polling, alarms on depth and age |
-| Compute | Edge (nginx, public subnet, Elastic IP), API, worker, forum. No key pair, no SSH, SSM only, and every SSM session logged to CloudWatch. IMDSv2 required, encrypted root volumes |
+| Compute | Edge (nginx, public subnet, Elastic IP), API, worker, forum. No key pair, no SSH, SSM only, and every SSM session logged to CloudWatch. The CloudWatch agent is configured at first boot and ships nginx, application and cloud-init logs to a log group per stream, a year each. IMDSv2 required, encrypted root volumes |
+| Registry | One ECR repository for the application image: immutable tags, scan on push, untagged layers expired after 7 days, the last 30 tagged images kept. Every instance role can pull from it and nothing else |
 | IAM | One role and one instance profile per service, least privilege: the edge can only read content, the API can only write uploads and list content keys, the worker can read uploads and write content |
 | Secrets | One Secrets Manager secret per database login, plus the RDS-managed master secret. Nothing is committed and nothing appears in state in clear text except the generated passwords, which is why state is a secret |
 | Jobs | Two SSM documents: the migration gate, and the hourly maintenance task. One EventBridge schedule invokes maintenance |
@@ -36,6 +37,7 @@ Checks at the bottom.
 │   ├── storage/             buckets, lifecycle, policies, KMS key
 │   ├── database/            RDS, parameter group, secrets, bootstrap SQL, alarms
 │   ├── queue/               SQS and its dead-letter queue
+│   ├── registry/            the ECR repository the image is pushed to
 │   ├── compute/             IAM, instances, Elastic IP, SSM session logging
 │   └── maintenance/         SSM documents and the hourly schedule
 ├── docs/
@@ -48,13 +50,15 @@ Checks at the bottom.
 
 ## Before the first apply
 
-1. Read `docs/decisions.md`. Twenty-one things are decided by default there,
+1. Read `docs/decisions.md`. Twenty-three things are decided by default there,
    and several of them cost money or change the security posture.
 2. Move the state to S3. The local backend is for a first look; two people
    applying the same tree with local state will fight. `docs/deploy.md` has the
    backend block.
-3. Set `container_image` to the application image. The migration gate refuses
-   to run without one, because the image carries `dbmate` and the migrations.
+3. Push the application image to the ECR repository in the `image_repository_url`
+   output, and set `container_image` to `<repository-url>:<commit>`. The
+   migration gate refuses to run without one, because the image carries `dbmate`
+   and the migrations.
 4. Check the Cloudflare ranges in `edge_allow_cidrs`. The default list is
    current but it changes.
 5. Set `logpush_role_arns` if Cloudflare Logpush is wanted. Until the role
@@ -132,6 +136,46 @@ diagram in `docs/architecture.md` is deliberately unchanged.
 repository root. Left there on purpose: if `infra/` moves to its own repository,
 it starts working unchanged.
 
+## Fixed in the 2026-12-22 pass
+
+Seven things were wrong in a way that would have failed on the first real deploy
+or quietly broken something after it. They are listed here because each one is
+invisible from a green `validate`.
+
+1. **The edge could not read the content bucket.** The S3 gateway endpoint was
+   associated with the private and database route tables only, the edge runs in
+   a public subnet, and every bucket policy refuses object access that does not
+   arrive through the endpoint. The platform would have come up healthy and
+   403'd every gated file. The public route table is associated now.
+2. **The service roles could not read their own database secrets.** The secrets
+   are encrypted with the RDS key; the roles were granted `kms:Decrypt` on the
+   S3 key only. Every `GetSecretValue` at start-up would have failed. The API,
+   worker and forum roles now hold `kms:Decrypt` on the RDS key.
+3. **A core-only migration gate reset the forum's database passwords** to a
+   literal that is in this repository. `10_runtime_logins.sql` altered every
+   password unconditionally, and `migrate.sh` passed a placeholder for the ones
+   the stage did not own. A password is now only set when the environment
+   supplies one.
+4. **RDS's exported logs had no retention.** RDS creates its own
+   `postgresql` and `upgrade` log groups when they are missing, and the ones it
+   creates never expire. Both are created here first, with a year.
+5. **The parameter group could not be replaced.** A fixed name plus
+   `create_before_destroy` fails on any change that replaces the group. It uses
+   `name_prefix` now.
+6. **The forum host had no instance alarm**, while the other three did.
+7. **The hourly maintenance job would never have run.** The EventBridge
+   schedule pointed its target at the SSM document's ARN. Scheduler invokes an
+   API action, not a resource: for Systems Manager the target is the universal
+   target `arn:aws:scheduler:::aws-sdk:ssm:sendCommand`, and the document name
+   belongs in the input. As written, the schedule fires and calls nothing, and
+   no alarm covers a schedule that never succeeds.
+
+One thing found and left alone, because it needs a decision rather than a
+patch: nothing installs Docker on the worker, so the migration gate's first
+`docker run` fails on a fresh apply. The gate is the one documented step
+between a first apply and a working database, so this is the next thing to
+fix.
+
 ## Checks
 
 Run from this directory:
@@ -140,13 +184,16 @@ Run from this directory:
 ./scripts/check.sh
 ```
 
-Last run, on Terraform 1.17.3 and the AWS provider 6.x:
+Last run 2026-12-22, on Terraform 1.17.3 and AWS provider 6.75.0:
 
 - `terraform fmt -check -recursive`: clean
 - `terraform init -backend=false`: providers resolved, no AWS call
 - `terraform validate`: valid
-- module validate for all seven modules: valid
-- `tflint --recursive` with the bundled ruleset (0.66.0): 0 issues
+- module validate for all eight modules: valid
+- `tflint --recursive` with the bundled ruleset: 0 issues
+
+Still no plan, still no apply. Everything below that is a statement about what
+the code says, not about an account.
 
 There is no `terraform plan` in that list on purpose: a plan reads the account.
 The first plan is a step in `docs/deploy.md`, not a build check.
