@@ -58,6 +58,40 @@ resource "aws_iam_instance_profile" "service" {
   tags = var.tags
 }
 
+# --- Image pull ------------------------------------------------------------
+
+# Q7: the image lives in ECR (modules/registry). Every host pulls with its own
+# instance role, so a host that is replaced can start without anyone copying a
+# tarball onto it. ecr:GetAuthorizationToken is account-wide by design and
+# cannot be narrowed; the layer actions are limited to the one repository.
+data "aws_iam_policy_document" "pull_image" {
+  statement {
+    sid       = "GetEcrToken"
+    effect    = "Allow"
+    actions   = ["ecr:GetAuthorizationToken"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid    = "PullImageLayers"
+    effect = "Allow"
+    actions = [
+      "ecr:BatchCheckLayerAvailability",
+      "ecr:BatchGetImage",
+      "ecr:GetDownloadUrlForLayer",
+    ]
+    resources = [var.ecr_repository_arn]
+  }
+}
+
+resource "aws_iam_role_policy" "pull_image" {
+  for_each = local.services
+
+  name   = "pull-image"
+  role   = aws_iam_role.service[each.key].id
+  policy = data.aws_iam_policy_document.pull_image.json
+}
+
 # --- Edge ------------------------------------------------------------------
 
 # The edge reads content and nothing else. It cannot write a byte, which is
@@ -143,6 +177,17 @@ data "aws_iam_policy_document" "api" {
     effect    = "Allow"
     actions   = ["kms:Decrypt", "kms:GenerateDataKey"]
     resources = [var.kms_key_s3_arn]
+  }
+
+  # The database secrets are encrypted with the RDS key, not the S3 key, so a
+  # grant on the S3 key alone does not let this role read them: Secrets Manager
+  # decrypts with the key the secret was written under. Without this statement
+  # every GetSecretValue in modules/database/secrets.tf fails at start-up.
+  statement {
+    sid       = "DecryptDatabaseSecret"
+    effect    = "Allow"
+    actions   = ["kms:Decrypt"]
+    resources = [var.kms_key_rds_arn]
   }
 }
 
@@ -233,6 +278,17 @@ data "aws_iam_policy_document" "worker" {
     actions   = ["kms:Decrypt", "kms:GenerateDataKey"]
     resources = [var.kms_key_s3_arn]
   }
+
+  # The database secrets are encrypted with the RDS key, not the S3 key, so a
+  # grant on the S3 key alone does not let this role read them: Secrets Manager
+  # decrypts with the key the secret was written under. Without this statement
+  # every GetSecretValue in modules/database/secrets.tf fails at start-up.
+  statement {
+    sid       = "DecryptDatabaseSecret"
+    effect    = "Allow"
+    actions   = ["kms:Decrypt"]
+    resources = [var.kms_key_rds_arn]
+  }
 }
 
 resource "aws_iam_role_policy" "worker" {
@@ -270,6 +326,17 @@ data "aws_iam_policy_document" "forum" {
     effect    = "Allow"
     actions   = ["kms:Decrypt", "kms:GenerateDataKey"]
     resources = [var.kms_key_s3_arn]
+  }
+
+  # The database secrets are encrypted with the RDS key, not the S3 key, so a
+  # grant on the S3 key alone does not let this role read them: Secrets Manager
+  # decrypts with the key the secret was written under. Without this statement
+  # every GetSecretValue in modules/database/secrets.tf fails at start-up.
+  statement {
+    sid       = "DecryptDatabaseSecret"
+    effect    = "Allow"
+    actions   = ["kms:Decrypt"]
+    resources = [var.kms_key_rds_arn]
   }
 }
 
