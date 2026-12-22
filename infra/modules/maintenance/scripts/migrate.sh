@@ -9,7 +9,8 @@
 # Stages, in order, each idempotent:
 #   1. master bootstrap   creates commons_migrator, the group roles and the
 #                         forum database, and hands the schema over
-#   2. logins             creates the four service logins
+#   2. logins             creates the four service logins and sets the password
+#                         of the ones this stage owns
 #   3. dbmate up          applies the migrations as commons_migrator
 #   4. platform admin     creates the first admin, only if none exists
 #   5. verify             fails the gate if any role is wrong
@@ -115,8 +116,8 @@ core_gate() {
   log "core: service logins"
   API_PASSWORD="$(field "$api_json" password)" \
   WORKER_PASSWORD="$(field "$worker_json" password)" \
-  FORUM_API_PASSWORD="unchanged-placeholder" \
-  FORUM_WORKER_PASSWORD="unchanged-placeholder" \
+  FORUM_API_PASSWORD="" \
+  FORUM_WORKER_PASSWORD="" \
     run_sql_file "$migrator_url" "$PARAM_PREFIX/10_runtime_logins.sql"
 
   log "core: dbmate up"
@@ -158,8 +159,8 @@ forum_gate() {
     run_sql_file "$master_url" "$PARAM_PREFIX/00_master_bootstrap.sql"
 
   log "forum: service logins"
-  API_PASSWORD="unchanged-placeholder" \
-  WORKER_PASSWORD="unchanged-placeholder" \
+  API_PASSWORD="" \
+  WORKER_PASSWORD="" \
   FORUM_API_PASSWORD="$(field "$forum_api_json" password)" \
   FORUM_WORKER_PASSWORD="$(field "$forum_worker_json" password)" \
     run_sql_file "$migrator_url" "$PARAM_PREFIX/10_runtime_logins.sql"
