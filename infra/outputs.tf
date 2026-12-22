@@ -91,3 +91,8 @@ output "ssm_session_log_group" {
   description = "CloudWatch log group holding every SSM session transcript."
   value       = module.compute.ssm_session_log_group
 }
+
+output "image_repository_url" {
+  description = "ECR repository the application image is pushed to and pulled from. Push with docker push <url>:<commit>, then set container_image to the same string."
+  value       = module.registry.repository_url
+}
