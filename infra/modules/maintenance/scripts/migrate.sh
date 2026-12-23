@@ -60,16 +60,24 @@ field() {
   python3 -c 'import json,sys; print(json.loads(sys.argv[1])[sys.argv[2]])' "$1" "$2"
 }
 
-# url_for <secret-json> <database>
+# url_for <login-json> <database> [address-json]
+#
+# The login and the address are not always in the same secret. The RDS managed
+# master secret holds username and password and nothing else, so reading host
+# and port out of it dies with KeyError: 'host'. The migrator secret this tree
+# writes carries both, because it is written from aws_db_instance. So the
+# address is taken from the third argument when one is given, and the login
+# fields always come from the first.
 url_for() {
-  python3 - "$1" "$2" <<'PY'
+  python3 - "$1" "$2" "${3:-}" <<'PY'
 import json, sys
 from urllib.parse import quote
-secret = json.loads(sys.argv[1])
+login = json.loads(sys.argv[1])
+address = json.loads(sys.argv[3]) if sys.argv[3] else login
 print("postgresql://%s:%s@%s:%s/%s?sslmode=require" % (
-    quote(secret["username"], safe=""),
-    quote(secret["password"], safe=""),
-    secret["host"], secret["port"], sys.argv[2]))
+    quote(login["username"], safe=""),
+    quote(login["password"], safe=""),
+    address["host"], address["port"], sys.argv[2]))
 PY
 }
 
@@ -103,7 +111,7 @@ core_gate() {
   worker_json=$(get_secret "$WORKER_SECRET")
 
   local master_url migrator_url
-  master_url=$(url_for "$master_json" "$CORE_DB")
+  master_url=$(url_for "$master_json" "$CORE_DB" "$migrator_json")
   migrator_url=$(url_for "$migrator_json" "$CORE_DB")
 
   log "core: master bootstrap"
@@ -148,7 +156,7 @@ forum_gate() {
   forum_worker_json=$(get_secret "$FORUM_WORKER_SECRET")
 
   local master_url migrator_url
-  master_url=$(url_for "$master_json" "$FORUM_DB")
+  master_url=$(url_for "$master_json" "$FORUM_DB" "$migrator_json")
   migrator_url=$(url_for "$migrator_json" "$FORUM_DB")
 
   log "forum: master bootstrap"
