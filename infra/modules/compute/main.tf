@@ -62,6 +62,10 @@ locals {
     ]
   }
 
+  # The registry host alone, without the repository path: docker login takes a
+  # host, not a URL.
+  ecr_registry = split("/", var.ecr_repository_url)[0]
+
   # The agent configuration, built here rather than in the shell template so the
   # group names come from the resources above and cannot drift from them.
   cloudwatch_config = {
@@ -97,6 +101,7 @@ locals {
       bucket_content       = var.bucket_content_id
       bucket_forum         = ""
       bucket_archive       = ""
+      ecr_registry         = local.ecr_registry
       enable_agent         = var.enable_cloudwatch_agent
       cloudwatch_config    = local.cloudwatch_config["edge"]
       log_group_app        = local.log_group_names["edge/app"]
@@ -110,6 +115,7 @@ locals {
       bucket_content       = var.bucket_content_id
       bucket_forum         = ""
       bucket_archive       = ""
+      ecr_registry         = local.ecr_registry
       enable_agent         = var.enable_cloudwatch_agent
       cloudwatch_config    = local.cloudwatch_config["api"]
       log_group_app        = local.log_group_names["api/app"]
@@ -123,6 +129,7 @@ locals {
       bucket_content       = var.bucket_content_id
       bucket_forum         = var.bucket_forum_id
       bucket_archive       = ""
+      ecr_registry         = local.ecr_registry
       enable_agent         = var.enable_cloudwatch_agent
       cloudwatch_config    = local.cloudwatch_config["worker"]
       log_group_app        = local.log_group_names["worker/app"]
@@ -136,6 +143,7 @@ locals {
       bucket_content       = ""
       bucket_forum         = var.bucket_forum_id
       bucket_archive       = ""
+      ecr_registry         = local.ecr_registry
       enable_agent         = var.enable_cloudwatch_agent
       cloudwatch_config    = local.cloudwatch_config["forum"]
       log_group_app        = local.log_group_names["forum/app"]

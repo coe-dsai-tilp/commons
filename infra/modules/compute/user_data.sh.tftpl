@@ -29,6 +29,27 @@ ln -sf /usr/share/zoneinfo/Asia/Kolkata /etc/localtime || true
 echo "${role}" >/etc/commons/role
 date -u +%Y-%m-%dT%H:%M:%SZ >/etc/commons/provisioned_at
 
+# --- Container runtime -----------------------------------------------------
+#
+# Every service runs from the image in ECR, and the migration gate runs dbmate
+# out of that same image, so a host with no Docker and no registry login cannot
+# start anything. A fresh apply reached the gate and stopped at "docker is not
+# installed" for exactly this reason.
+#
+# The login is a token taken with this host's instance role. It lasts twelve
+# hours, so a host that has been up longer than that needs a fresh one before it
+# can pull again.
+if ! command -v docker >/dev/null 2>&1; then
+  dnf install -y docker >/dev/null 2>&1 || echo "docker is not installable from the AL2023 repositories"
+fi
+if command -v docker >/dev/null 2>&1; then
+  systemctl enable --now docker || echo "docker did not start"
+  if ! aws ecr get-login-password --region "${region}" \
+      | docker login --username AWS --password-stdin "${ecr_registry}" >/dev/null 2>&1; then
+    echo "no registry login at first boot; an image pull will need one"
+  fi
+fi
+
 # --- CloudWatch agent ------------------------------------------------------
 #
 # Q5 in archive/docs/infra-audit-log.md: the tree attached

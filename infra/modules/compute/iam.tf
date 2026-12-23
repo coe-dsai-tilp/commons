@@ -272,6 +272,23 @@ data "aws_iam_policy_document" "worker" {
     resources = [var.secret_migrator_arn]
   }
 
+  # The gate reads four more secrets than the worker does, and without them a
+  # fresh apply stops at its first get_secret: the RDS master login, because the
+  # bootstrap runs as the master user; the api login and both forum logins,
+  # because the logins stage sets their passwords. Nothing else on the host
+  # reads them.
+  statement {
+    sid     = "ReadGateSecrets"
+    effect  = "Allow"
+    actions = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
+    resources = [
+      var.secret_master_arn,
+      var.secret_api_arn,
+      var.secret_forum_api_arn,
+      var.secret_forum_worker_arn,
+    ]
+  }
+
   statement {
     sid       = "Decrypt"
     effect    = "Allow"

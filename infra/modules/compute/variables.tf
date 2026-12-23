@@ -34,6 +34,11 @@ variable "ecr_repository_arn" {
   type        = string
 }
 
+variable "ecr_repository_url" {
+  description = "The repository URL, <account>.dkr.ecr.<region>.amazonaws.com/<name>. The first-boot script takes the registry host from it for the docker login; the pull permission itself comes from ecr_repository_arn."
+  type        = string
+}
+
 variable "app_log_retention_days" {
   description = "Retention for the application, proxy and cloud-init log groups. One year matches the flow logs, the SSM session transcripts and the CERT-In direction."
   type        = number
@@ -53,6 +58,12 @@ variable "secret_api_arn" { type = string }
 variable "secret_worker_arn" { type = string }
 variable "secret_migrator_arn" { type = string }
 variable "secret_forum_api_arn" { type = string }
+variable "secret_forum_worker_arn" { type = string }
+
+variable "secret_master_arn" {
+  description = "The RDS managed master secret. Only the migration gate reads it, for the bootstrap, which runs as the master user; the worker role carries the grant because the gate runs there."
+  type        = string
+}
 
 variable "ssm_session_log_retention_days" {
   description = "Retention for the CloudWatch log group that holds SSM session transcripts. One year matches the flow logs and the CERT-In direction."
