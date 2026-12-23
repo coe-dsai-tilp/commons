@@ -105,8 +105,11 @@ module "compute" {
   ecr_repository_arn = module.registry.repository_arn
   ecr_repository_url = module.registry.repository_url
 
-  app_log_retention_days  = var.app_log_retention_days
-  enable_cloudwatch_agent = var.enable_cloudwatch_agent
+  app_log_retention_days      = var.app_log_retention_days
+  enable_cloudwatch_agent     = var.enable_cloudwatch_agent
+  disk_used_percent_threshold = var.disk_used_percent_threshold
+  enable_log_delivery_alarms  = var.enable_log_delivery_alarms
+  log_delivery_alarm_hours    = var.log_delivery_alarm_hours
 
   queue_arn = module.queue.queue_arn
   queue_url = module.queue.queue_url

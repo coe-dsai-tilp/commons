@@ -37,8 +37,13 @@ encrypted, and nothing else should write to it.
 cp terraform.tfvars.example terraform.tfvars
 ```
 
-Set at least `container_image`, and check `edge_allow_cidrs` against
-`https://www.cloudflare.com/ips-v4`.
+Set at least `container_image`, `alert_email`, and check `edge_allow_cidrs`
+against `https://www.cloudflare.com/ips-v4`.
+
+`alert_email` has no default on purpose: every alarm in the tree publishes to
+that topic, and a topic with no subscriber is an alarm nobody hears. After the
+apply, open the subscription email SNS sends and confirm it. Until that is
+confirmed, the topic exists and still notifies nobody.
 
 ## 3. Plan
 
@@ -187,3 +192,28 @@ terraform output
 - `bucket_names`: four buckets, all private.
 - `edge_public_ip`: point the edge provider's DNS at this address.
 - `instance_ids`: for SSM. There is no SSH.
+
+## The alarms
+
+Three families, one alarm per metric:
+
+| Alarm | What it means | Where the metric comes from |
+|---|---|---|
+| `<name>-<role>-disk-used` | root volume over `disk_used_percent_threshold` (85%) for 15 minutes, or the CloudWatch agent stopped publishing | the agent's `CWAgent` `disk_used_percent` |
+| `<name>-<role>-<stream>-log-delivery` | no log events in that group for `log_delivery_alarm_hours` (24) | `AWS/Logs` `IncomingLogEvents` |
+| `<name>-backup-age` | no dump for 90 minutes, or none ever reported | the dump script's `Commons/Backup` `BackupAgeSeconds` |
+
+The backup-age alarm comes with the backup item; if that item is not merged,
+that row is absent rather than broken.
+
+List them after an apply:
+
+```sh
+aws cloudwatch describe-alarms --state-value ALARM \
+  --query 'MetricAlarms[].AlarmName' --output table
+```
+
+Two things to expect on a fresh stack. The disk alarms go to INSUFFICIENT_DATA
+and then ALARM if `enable_cloudwatch_agent` is on but the agent never started,
+which is the alarm working. The log-delivery alarms fire after a day on a
+platform nobody is using: that is the idle caveat in D22, not a broken host.

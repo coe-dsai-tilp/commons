@@ -467,6 +467,35 @@ reachable over SSM.
 **Not done:** the 3-2-1 copy (design decision 10), and rotation of the files
 themselves. `cloud-init-output.log` is the one that grows fastest.
 
+**Metrics and alarms, added 2026-12-24.** Q5 asked where the logs go and stopped
+there, and the tree had no metrics section at all: no disk metric existed, so
+the disk half of D10a's health check had nothing to read, and no alarm covered
+logs that quietly stopped arriving.
+
+- **The agent publishes disk metrics now**: `disk_used_percent` and
+  `inodes_free` on `/`, with `aggregation_dimensions = [["InstanceId"]]`. The
+  aggregation is not decoration: the disk plugin also publishes device, fstype
+  and path dimensions, the device name changes across a reboot on Nitro
+  instances, and an alarm has to name every dimension of its metric exactly or
+  it sits in INSUFFICIENT_DATA. The InstanceId-only series is stable.
+- **Three alarm families, one alarm per metric, each in the module that owns the
+  metric:**
+  - *stopped log delivery*: `IncomingLogEvents` per log group, zero for 24
+    hours, missing data treated as breaching. `cloud-init` is excluded because
+    it writes once at boot and a healthy host is correctly silent there. The
+    caveat is in the alarm text: an idle platform is silent, so before there is
+    traffic this fires because nobody is using the platform. It can be turned
+    off, or the window raised.
+  - *disk usage*: `disk_used_percent` per instance, above 85% for fifteen
+    minutes, or no data at all, which is also how a dead agent shows up.
+  - *backup age*: `BackupAgeSeconds`, in `modules/backup` with the dumps, not
+    here. It is the other item's alarm and it is not duplicated.
+- **`alert_email` is required.** It used to default to empty, which made every
+  alarm in the tree publish to a topic with no subscriber: green, silent, and
+  exactly the failure this pass is about. A plan now stops until an address is
+  named, and the SNS subscription still has to be confirmed by whoever receives
+  the email.
+
 ---
 
 ## D23. The image lives in one ECR repository

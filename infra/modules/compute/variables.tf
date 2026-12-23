@@ -76,3 +76,21 @@ variable "alarm_actions" {
   default = []
 }
 variable "tags" { type = map(string) }
+
+variable "disk_used_percent_threshold" {
+  description = "Root volume usage that raises the disk alarm. A full volume stops PostgreSQL and the containers, so this is the one capacity alarm worth having before there are dashboards."
+  type        = number
+  default     = 85
+}
+
+variable "enable_log_delivery_alarms" {
+  description = "Alarm when a log group receives nothing for log_delivery_alarm_hours. On by default because silence is the failure this covers; turn it off before there is traffic if an idle platform's daily alarm is worse than the signal."
+  type        = bool
+  default     = true
+}
+
+variable "log_delivery_alarm_hours" {
+  description = "Hours of silence in a log group before the delivery alarm fires. 24 is a daily nudge rather than a page, because an idle pilot is legitimately silent."
+  type        = number
+  default     = 24
+}

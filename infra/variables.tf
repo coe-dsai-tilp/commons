@@ -41,10 +41,18 @@ variable "extra_tags" {
   default     = {}
 }
 
+# No default on purpose. The tree shipped with an empty default, which meant
+# every alarm in it published to a topic with no subscriber: silent, and green
+# in the console. A plan now stops until someone names the address that should
+# receive them.
 variable "alert_email" {
-  description = "Address subscribed to the alarm topic. Confirm the subscription email after the first apply. Empty means alarms publish and nobody hears them."
+  description = "Address subscribed to the alarm topic. Required: with no subscriber every alarm in this tree is silent. Confirm the subscription from the email SNS sends after the first apply, or the alarms still notify nobody."
   type        = string
-  default     = ""
+
+  validation {
+    condition     = can(regex("^[^@[:space:]]+@[^@[:space:]]+\\.[^@[:space:]]+$", var.alert_email))
+    error_message = "alert_email must be one email address, for example ops@example.org. With no subscriber the alarm topic notifies nobody."
+  }
 }
 
 # --- Network ---------------------------------------------------------------
@@ -295,6 +303,24 @@ variable "app_log_retention_days" {
   description = "Retention for the application, proxy and cloud-init log groups, per stream. One year matches the flow logs and the SSM session transcripts."
   type        = number
   default     = 365
+}
+
+variable "disk_used_percent_threshold" {
+  description = "Root volume usage that raises the per-instance disk alarm. A full volume stops PostgreSQL and the containers."
+  type        = number
+  default     = 85
+}
+
+variable "enable_log_delivery_alarms" {
+  description = "Alarm when a log group receives nothing for log_delivery_alarm_hours. On by default: a stopped CloudWatch agent used to be invisible. Turn it off before there is traffic if an idle platform's daily alarm is worse than the signal."
+  type        = bool
+  default     = true
+}
+
+variable "log_delivery_alarm_hours" {
+  description = "Hours of silence in a log group before the delivery alarm fires. 24 is a daily nudge rather than a page."
+  type        = number
+  default     = 24
 }
 
 variable "enable_cloudwatch_agent" {

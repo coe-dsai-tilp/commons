@@ -4,6 +4,11 @@ aws_region  = "ap-south-1"
 project     = "commons"
 environment = "pilot"
 
+# The address every alarm publishes to. Required: with no subscriber the alarm
+# topic notifies nobody, and an alarm nobody hears is not an alarm. Confirm the
+# SNS subscription email after the first apply.
+alert_email = "ops@example.org"
+
 # Two AZs is the minimum for an RDS subnet group.
 availability_zone_count = 2
 

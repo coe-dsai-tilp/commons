@@ -95,7 +95,7 @@ tested with a real restore before anyone relies on them.
 | No network logging | Closed: VPC flow logs, all traffic, one year in CloudWatch (`modules/network`) |
 | No S3 access logging | Closed: the `uploads`, `content` and `forum` buckets log server access to the `access-logs` bucket, which is SSE-S3 because AWS requires that of an access-log destination (X14) |
 | Buckets reachable from anywhere with valid credentials | Closed for the four data buckets: object access requires the VPC endpoint and TLS. The two log buckets have to accept a writer from outside the VPC, so their policies admit one service each instead |
-| No alarms | Closed as far as the topic: `modules/alerts` creates the SNS topic every alarm publishes to, and `alarm_actions` defaults to it. An email subscription is optional (`alert_email`), so with that empty the topic exists and nobody is subscribed to it |
+| No alarms | Closed for three families as of 2026-12-24: stopped log delivery, disk usage and backup age, one alarm per metric, each in the module that owns the metric. `alert_email` is now required, because the optional subscription meant every alarm in the tree published to a topic nobody was subscribed to. The remaining gap is coverage, not plumbing: nothing alarms on the queue's age or the database's replica lag beyond what `modules/database` and `modules/queue` already create |
 | No readiness endpoint | Not infrastructure. The application serves it |
 | No cache headers on per-caller responses | Not infrastructure. API headers plus edge cache rules |
 | No rate limits with numbers | Cloudflare, not Terraform here. See decision D15 |

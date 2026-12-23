@@ -66,6 +66,27 @@ locals {
   # host, not a URL.
   ecr_registry = split("/", var.ecr_repository_url)[0]
 
+  # The hosts that exist. One map for every per-instance alarm, so the forum's
+  # conditional instance is handled once: an alarm on an instance that was never
+  # created is a permanent INSUFFICIENT_DATA.
+  instances = merge(
+    {
+      edge   = aws_instance.edge.id
+      api    = aws_instance.api.id
+      worker = aws_instance.worker.id
+    },
+    var.enable_forum ? { forum = aws_instance.forum[0].id } : {},
+  )
+
+  # The log groups worth alarming on for silence. cloud-init is excluded on
+  # purpose: it writes once, at first boot, so a host that has been up for a day
+  # is correctly silent there and an alarm would fire every day on a healthy
+  # host.
+  delivery_groups = {
+    for key, group in local.log_group_names : key => group
+    if !endswith(key, "/cloud-init") && (var.enable_forum || !startswith(key, "forum/"))
+  }
+
   # The agent configuration, built here rather than in the shell template so the
   # group names come from the resources above and cannot drift from them.
   cloudwatch_config = {
@@ -73,6 +94,31 @@ locals {
       agent = {
         metrics_collection_interval = 60
         run_as_user                 = "root"
+      }
+      # Q5 answered the logs half and stopped there: there was no metrics
+      # section, so no disk metric existed and the disk half of D10a's health
+      # check had nothing to read. This is that section.
+      #
+      # aggregation_dimensions is the part that makes an alarm possible. The
+      # disk plugin publishes each metric with device, fstype and path
+      # dimensions as well, and on Nitro instances the device name changes
+      # across a reboot. An alarm has to name every dimension of its metric
+      # exactly, or it sits in INSUFFICIENT_DATA forever. Aggregating to
+      # InstanceId alone publishes a second, stable series, which is what the
+      # disk alarm below reads.
+      metrics = {
+        namespace              = "CWAgent"
+        append_dimensions      = { InstanceId = "$${aws:InstanceId}" }
+        aggregation_dimensions = [["InstanceId"]]
+        metrics_collected = {
+          disk = {
+            measurement                 = ["used_percent", "inodes_free"]
+            resources                   = ["/"]
+            drop_device                 = true
+            ignore_file_system_types    = ["sysfs", "devtmpfs", "tmpfs", "overlay"]
+            metrics_collection_interval = 60
+          }
+        }
       }
       logs = {
         logs_collected = {
@@ -325,14 +371,7 @@ resource "aws_ssm_document" "session_preferences" {
 # --- Alarms ----------------------------------------------------------------
 
 resource "aws_cloudwatch_metric_alarm" "status_check" {
-  for_each = merge(
-    {
-      edge   = aws_instance.edge.id
-      api    = aws_instance.api.id
-      worker = aws_instance.worker.id
-    },
-    var.enable_forum ? { forum = aws_instance.forum[0].id } : {},
-  )
+  for_each = local.instances
 
   alarm_name          = "${var.name}-${each.key}-status-check"
   alarm_description   = "Instance status check failing on ${each.key}. Reboot it, or replace it and let the deploy reinstall."
@@ -348,6 +387,80 @@ resource "aws_cloudwatch_metric_alarm" "status_check" {
 
   dimensions = {
     InstanceId = each.value
+  }
+
+  tags = var.tags
+}
+
+# --- Disk usage ------------------------------------------------------------
+#
+# The disk alarm half of D10a's health check, and it is here rather than with
+# the backups because Harsh's answer of 2026-12-23 puts it in compute, where the
+# metric is produced. One alarm per metric: there is no second disk alarm
+# anywhere in the tree.
+#
+# A full volume stops PostgreSQL and the containers, which is why this is the
+# one capacity alarm worth having before there are dashboards.
+#
+# treat_missing_data = breaching covers the other half of the same failure: if
+# the CloudWatch agent stops, the metric stops, and an agent that stopped is a
+# host whose logs also stopped.
+resource "aws_cloudwatch_metric_alarm" "disk" {
+  for_each = var.enable_cloudwatch_agent ? local.instances : {}
+
+  alarm_name          = "${var.name}-${each.key}-disk-used"
+  alarm_description   = "Root volume above ${var.disk_used_percent_threshold}% on ${each.key} for 15 minutes, or the CloudWatch agent stopped publishing. A full volume stops the database client and the containers. Check: df -h /"
+  namespace           = "CWAgent"
+  metric_name         = "disk_used_percent"
+  statistic           = "Maximum"
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = var.disk_used_percent_threshold
+  evaluation_periods  = 3
+  period              = 300
+  treat_missing_data  = "breaching"
+  alarm_actions       = var.alarm_actions
+
+  dimensions = {
+    InstanceId = each.value
+  }
+
+  tags = var.tags
+}
+
+# --- Log delivery stopped --------------------------------------------------
+#
+# The third thing that used to be missing: nothing told anyone if a host
+# quietly stopped shipping logs, which is what a dead agent, a broken config or
+# a lost IAM permission all look like.
+#
+# The metric is IncomingLogEvents on the log group itself, so it measures the
+# delivery rather than the agent's opinion of itself. Zero events for
+# log_delivery_alarm_hours consecutive hours is the alarm, and missing data
+# counts: a group that receives nothing publishes nothing, and that is the same
+# signal.
+#
+# The honest caveat, in the alarm text too: an idle platform is silent. On a
+# pilot with no traffic this fires because nobody is using the platform, which
+# is worth knowing once a day and not worth waking up for. Set
+# log_delivery_alarm_hours higher, or enable_log_delivery_alarms = false, if the
+# noise is worse than the signal before there are real users.
+resource "aws_cloudwatch_metric_alarm" "log_delivery" {
+  for_each = var.enable_log_delivery_alarms ? local.delivery_groups : {}
+
+  alarm_name          = "${var.name}-${replace(each.key, "/", "-")}-log-delivery"
+  alarm_description   = "No log events in ${each.value} for ${var.log_delivery_alarm_hours} hours. Either the host is idle, the service is not writing, or the CloudWatch agent stopped: check systemctl status amazon-cloudwatch-agent and the host's disk on ${split("/", each.key)[0]}."
+  namespace           = "AWS/Logs"
+  metric_name         = "IncomingLogEvents"
+  statistic           = "Sum"
+  comparison_operator = "LessThanThreshold"
+  threshold           = 1
+  evaluation_periods  = var.log_delivery_alarm_hours
+  period              = 3600
+  treat_missing_data  = "breaching"
+  alarm_actions       = var.alarm_actions
+
+  dimensions = {
+    LogGroupName = each.value
   }
 
   tags = var.tags

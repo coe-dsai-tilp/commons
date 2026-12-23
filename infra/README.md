@@ -18,7 +18,7 @@ Checks at the bottom.
 | Database | RDS PostgreSQL 16, single instance, two databases (`commons`, `forum`), a parameter group pinned to `Asia/Kolkata`, 7-day PITR, enhanced monitoring, performance insights, alarms |
 | Storage | `uploads`, `content`, `forum`, `archive` buckets on one SSE-KMS key, plus `access-logs` and `logpush` on SSE-S3. All private, all refusing object access from outside the VPC endpoint except the two log buckets, which have to accept a service writer. Incomplete multipart uploads abort after 7 days everywhere |
 | Queue | One standard queue plus a dead-letter queue, long polling, alarms on depth and age |
-| Compute | Edge (nginx, public subnet, Elastic IP), API, worker, forum. No key pair, no SSH, SSM only, and every SSM session logged to CloudWatch. The CloudWatch agent is configured at first boot and ships nginx, application and cloud-init logs to a log group per stream, a year each. IMDSv2 required, encrypted root volumes |
+| Compute | Edge (nginx, public subnet, Elastic IP), API, worker, forum. No key pair, no SSH, SSM only, and every SSM session logged to CloudWatch. The CloudWatch agent is configured at first boot and ships nginx, application and cloud-init logs to a log group per stream, a year each, plus disk metrics aggregated to the instance so an alarm can name them. Alarms on instance status, disk usage and stopped log delivery. IMDSv2 required, encrypted root volumes |
 | Registry | One ECR repository for the application image: immutable tags, scan on push, untagged layers expired after 7 days, the last 30 tagged images kept. Every instance role can pull from it and nothing else |
 | IAM | One role and one instance profile per service, least privilege: the edge can only read content, the API can only write uploads and list content keys, the worker can read uploads and write content |
 | Secrets | One Secrets Manager secret per database login, plus the RDS-managed master secret. Nothing is committed and nothing appears in state in clear text except the generated passwords, which is why state is a secret |
@@ -61,10 +61,13 @@ Checks at the bottom.
    and the migrations.
 4. Check the Cloudflare ranges in `edge_allow_cidrs`. The default list is
    current but it changes.
-5. Set `logpush_role_arns` if Cloudflare Logpush is wanted. Until the role
+5. Set `alert_email`. It has no default because every alarm in the tree
+   publishes to that topic: with no subscriber the alarms are silent, and the
+   subscription still has to be confirmed from the email SNS sends.
+6. Set `logpush_role_arns` if Cloudflare Logpush is wanted. Until the role
    exists in Cloudflare's dashboard and its ARN is here, the `logpush` bucket
    accepts no writes.
-6. Confirm `aws_region`. `ap-south-1` is a frozen decision in the design, not a
+7. Confirm `aws_region`. `ap-south-1` is a frozen decision in the design, not a
    preference.
 
 ## The first apply, in order
