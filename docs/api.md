@@ -1487,6 +1487,8 @@ the Enrolment (or reactivates a `withdrawn` or `removed` one) with `source`
 `admin`. This path bypasses the enrolment window and `capacity`, and is
 audited (`role.grant`, `enrolment.create` or `enrolment.reactivate`). The other checks hold: `learner` is granted at Run
 scope only (`422 validation`), and an active Enrolment gives `409 already-enrolled`.
+Step 1 also holds: a grant for a suspended User, or one whose on-boarding is not
+finished, is refused _(assumed)_.
 
 **Minors.** For a minor, both paths also send the guardian a message naming the
 Run, after the transaction _(assumed)_. The guardian has no login, so it goes by
