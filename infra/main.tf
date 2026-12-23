@@ -103,6 +103,7 @@ module "compute" {
   kms_key_s3_arn     = module.storage.kms_key_arn
   kms_key_rds_arn    = module.database.kms_key_arn
   ecr_repository_arn = module.registry.repository_arn
+  ecr_repository_url = module.registry.repository_url
 
   app_log_retention_days  = var.app_log_retention_days
   enable_cloudwatch_agent = var.enable_cloudwatch_agent
@@ -110,10 +111,12 @@ module "compute" {
   queue_arn = module.queue.queue_arn
   queue_url = module.queue.queue_url
 
-  secret_api_arn       = module.database.secret_api_arn
-  secret_worker_arn    = module.database.secret_worker_arn
-  secret_migrator_arn  = module.database.secret_migrator_arn
-  secret_forum_api_arn = module.database.secret_forum_api_arn
+  secret_api_arn          = module.database.secret_api_arn
+  secret_worker_arn       = module.database.secret_worker_arn
+  secret_migrator_arn     = module.database.secret_migrator_arn
+  secret_forum_api_arn    = module.database.secret_forum_api_arn
+  secret_forum_worker_arn = module.database.secret_forum_worker_arn
+  secret_master_arn       = module.database.secret_master_arn
 
   alarm_actions = [module.alerts.topic_arn]
   tags          = local.tags
