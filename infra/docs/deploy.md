@@ -138,7 +138,37 @@ aws ssm send-command \
 
 It is idempotent. Running it twice costs nothing.
 
-## 8. Restore drill
+## 8. The database dumps
+
+The dump timer is installed by an SSM document, not by the instance's user data,
+because the deploy replaces the image over SSM on the running host: nothing here
+needs the instance rebuilt.
+
+Run it once after the gate, and again after any change to `modules/backup`:
+
+```sh
+aws ssm send-command \
+  --document-name "$(terraform output -raw backup_install_document)" \
+  --instance-ids "$(terraform output -json instance_ids | jq -r .worker)" \
+  --query Command.CommandId --output text
+```
+
+Watch it the way the gate is watched. It checks that the host can reach the
+archive bucket and both secrets, writes the scripts, `/etc/commons/backup.env`
+and the systemd units, enables the timer, and runs one dump. If the first dump
+fails the document fails, which is the point: a timer that never worked looks
+exactly like a timer that works until you read the alarm.
+
+After that, `systemctl list-timers commons-pg-backup.timer` on the worker, and
+the `Commons/Backup` `BackupAgeSeconds` metric in CloudWatch. `docs/backup-restore.md`
+is the runbook and the drill.
+
+## 9. Restore drills
+
+Two paths, two drills. The RDS one proves point-in-time recovery; the dump one
+proves the path that survives an account-level mistake.
+
+### 9a. RDS point in time
 
 Do this once, before relying on the RTO in decision D9.
 
@@ -162,7 +192,20 @@ aws rds restore-db-instance-to-point-in-time \
 
 The elapsed time from step 3 to step 4 is the RTO. Write it down.
 
-## 9. Teardown
+### 9b. A dump from the archive bucket
+
+On the worker, with the newest daily copy:
+
+```sh
+commons-pg-restore db-backups/rotating/daily/<stamp>.dump.enc drill_<date>
+```
+
+It prints the elapsed seconds and row counts. `docs/backup-restore.md` has the
+full drill, the table to write the result in, and the one gap it cannot close:
+a six-monthly copy sits in Deep Archive and has to be restored before it can be
+read.
+
+## 10. Teardown
 
 ```sh
 terraform destroy

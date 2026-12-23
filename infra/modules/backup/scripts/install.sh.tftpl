@@ -1,0 +1,113 @@
+#!/bin/bash
+# Installs the PostgreSQL dump timer on this host. Written by the
+# ${name}-backup-install SSM document, which is generated from the Terraform in
+# modules/backup: every value below comes from there, so there is nothing to
+# edit by hand on the host.
+#
+# Idempotent. Run it again after any change to the module; it rewrites the
+# scripts, the configuration and the units, and leaves the timer enabled.
+set -euo pipefail
+
+log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
+
+log "checking the bucket and the secrets this host has to reach"
+if ! aws s3api head-bucket --bucket ${bucket} --region ${region} >/dev/null 2>&1; then
+  log "FAILED: cannot reach the archive bucket ${bucket}. Check the worker role's s3 grant."
+  exit 1
+fi
+if ! aws secretsmanager describe-secret --secret-id ${database_secret} --region ${region} >/dev/null 2>&1; then
+  log "FAILED: cannot read ${database_secret}. Check the worker role's secretsmanager grant."
+  exit 1
+fi
+if ! aws secretsmanager describe-secret --secret-id ${passphrase_secret} --region ${region} >/dev/null 2>&1; then
+  log "FAILED: cannot read ${passphrase_secret}. Check the worker role's secretsmanager grant."
+  exit 1
+fi
+
+install -d -m 0750 /var/lib/commons /var/lib/commons/backup
+install -d -m 0755 /usr/local/bin /etc/commons /etc/systemd/system
+
+log "writing /usr/local/bin/commons-pg-env"
+cat >/usr/local/bin/commons-pg-env <<'PG_ENV_END'
+${env_script}
+PG_ENV_END
+chmod 0750 /usr/local/bin/commons-pg-env
+
+log "writing /usr/local/bin/commons-pg-backup"
+cat >/usr/local/bin/commons-pg-backup <<'PG_BACKUP_END'
+${backup_script}
+PG_BACKUP_END
+chmod 0750 /usr/local/bin/commons-pg-backup
+
+log "writing /usr/local/bin/commons-pg-restore"
+cat >/usr/local/bin/commons-pg-restore <<'PG_RESTORE_END'
+${restore_script}
+PG_RESTORE_END
+chmod 0750 /usr/local/bin/commons-pg-restore
+
+log "writing /etc/commons/backup.env"
+cat >/etc/commons/backup.env <<'BACKUP_ENV_END'
+# Written by the ${name}-backup-install SSM document from modules/backup.
+# Nothing here is a secret: the database connection string and the dump
+# passphrase are read from Secrets Manager at run time.
+BACKUP_BUCKET=${bucket}
+BACKUP_REGION=${region}
+BACKUP_PREFIX=${prefix}
+BACKUP_ROTATING_PREFIX=${prefix}/rotating
+BACKUP_SIX_MONTHLY_PREFIX=${prefix}/six-monthly
+BACKUP_DATABASE_SECRET=${database_secret}
+BACKUP_DATABASE_SECRET_FIELD=${database_secret_field}
+BACKUP_PASSPHRASE_SECRET=${passphrase_secret}
+BACKUP_METRIC_NAMESPACE=${metric_namespace}
+BACKUP_METRIC_DIMENSION=Environment
+BACKUP_METRIC_DIMENSION_VALUE=${name}
+BACKUP_KEEP_HALF_HOURLY=${keep_half_hourly}
+BACKUP_KEEP_THREE_HOURLY=${keep_three_hourly}
+BACKUP_KEEP_DAILY=${keep_daily}
+BACKUP_KEEP_WEEKLY=${keep_weekly}
+BACKUP_KEEP_SIX_MONTHLY=${keep_six_monthly}
+BACKUP_ENV_END
+chmod 0640 /etc/commons/backup.env
+
+log "writing the systemd units"
+cat >/etc/systemd/system/commons-pg-backup.service <<'SERVICE_END'
+[Unit]
+Description=commons PostgreSQL dump: dump, encrypt, upload, prune
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/commons-pg-backup
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStartSec=1800
+SERVICE_END
+
+cat >/etc/systemd/system/commons-pg-backup.timer <<'TIMER_END'
+[Unit]
+Description=commons PostgreSQL dump every 30 minutes
+
+[Timer]
+OnCalendar=*:0/30
+AccuracySec=1min
+Persistent=true
+Unit=commons-pg-backup.service
+
+[Install]
+WantedBy=timers.target
+TIMER_END
+
+systemctl daemon-reload
+systemctl enable --now commons-pg-backup.timer
+log "timer enabled"
+
+log "running one dump now, so the first backup exists and the alarm has data"
+if ! systemctl start commons-pg-backup.service; then
+  log "FAILED: the first dump did not succeed. journalctl -u commons-pg-backup -n 100"
+  exit 1
+fi
+
+systemctl --no-pager list-timers commons-pg-backup.timer || true
+log "installed"

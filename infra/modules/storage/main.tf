@@ -268,14 +268,30 @@ resource "aws_s3_bucket_lifecycle_configuration" "forum" {
   }
 }
 
+# The archive bucket holds two kinds of object with two different lifetimes,
+# so it carries three rules with disjoint prefixes instead of one rule for
+# everything. The rule that stood here was unfiltered and expired every object
+# at 2555 days, which would have deleted the six-monthly dumps D10a asks to keep
+# beyond the yearly tiers.
+#
+#   <archive_audit_prefix>   audit archives: seven years, Glacier IR at 90 days
+#   <db_backup_prefix>/rotating/     the four rotating dump tiers, pruned by the
+#                            dump script, so no expiry here
+#   <db_backup_prefix>/six-monthly/  the Deep Archive copies, never expired
+#
+# Anything written outside those prefixes now gets no lifecycle at all. That is
+# deliberate: an unfiltered rule cannot exclude a prefix, and a rule that
+# silently deletes data nobody classified is worse than no rule.
 resource "aws_s3_bucket_lifecycle_configuration" "archive" {
   bucket = aws_s3_bucket.archive.id
 
   rule {
-    id     = "archive-and-expire"
+    id     = "audit-archive-and-expire"
     status = "Enabled"
 
-    filter {}
+    filter {
+      prefix = var.archive_audit_prefix
+    }
 
     transition {
       days          = var.archive_transition_days
@@ -288,6 +304,51 @@ resource "aws_s3_bucket_lifecycle_configuration" "archive" {
 
     noncurrent_version_expiration {
       noncurrent_days = 30
+    }
+  }
+
+  # The rotating tiers are pruned by count in the dump script (48 half-hourly,
+  # 49 three-hourly, 31 daily, 52 weekly), so S3 must not expire them as well:
+  # an age rule and a count rule together delete copies the rotation still
+  # wants. Tiering is immediate because a dump is read back only by a restore,
+  # and Glacier Instant Retrieval returns in milliseconds.
+  rule {
+    id     = "db-backups-rotating"
+    status = "Enabled"
+
+    filter {
+      prefix = "${var.db_backup_prefix}/rotating/"
+    }
+
+    transition {
+      days          = 0
+      storage_class = "GLACIER_IR"
+    }
+
+    noncurrent_version_expiration {
+      noncurrent_days = 30
+    }
+  }
+
+  # One copy every six months, kept beyond the yearly tiers. Deep Archive, no
+  # expiry. The noncurrent version is kept 180 days rather than 30 because Deep
+  # Archive bills a 180-day minimum storage duration: expiring an overwritten
+  # copy sooner would charge for the days it did not exist.
+  rule {
+    id     = "db-backups-six-monthly"
+    status = "Enabled"
+
+    filter {
+      prefix = "${var.db_backup_prefix}/six-monthly/"
+    }
+
+    transition {
+      days          = 0
+      storage_class = "DEEP_ARCHIVE"
+    }
+
+    noncurrent_version_expiration {
+      noncurrent_days = var.backup_deep_archive_min_days
     }
   }
 

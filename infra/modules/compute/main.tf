@@ -128,7 +128,7 @@ locals {
       bucket_uploads       = var.bucket_uploads_id
       bucket_content       = var.bucket_content_id
       bucket_forum         = var.bucket_forum_id
-      bucket_archive       = ""
+      bucket_archive       = var.bucket_archive_id
       ecr_registry         = local.ecr_registry
       enable_agent         = var.enable_cloudwatch_agent
       cloudwatch_config    = local.cloudwatch_config["worker"]

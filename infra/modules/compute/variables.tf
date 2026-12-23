@@ -22,6 +22,21 @@ variable "bucket_content_id" { type = string }
 variable "bucket_forum_arn" { type = string }
 variable "bucket_forum_id" { type = string }
 variable "bucket_archive_arn" { type = string }
+
+variable "bucket_archive_id" {
+  description = "The archive bucket's name, for the s3:// paths the host writes. The ARN above is for IAM; the dump script needs the name."
+  type        = string
+}
+
+variable "db_backup_prefix" {
+  description = "Prefix inside the archive bucket that holds the PostgreSQL dumps. The worker's list and delete grants are scoped to it, so pruning cannot reach anything else in the archive. One root variable feeds this and modules/backup, so the grant and the writer cannot drift."
+  type        = string
+}
+
+variable "secret_backup_passphrase_arn" {
+  description = "Secret holding the passphrase the dump is encrypted with. The worker runs both the dump and a restore drill, so it reads it."
+  type        = string
+}
 variable "kms_key_s3_arn" { type = string }
 
 variable "kms_key_rds_arn" {

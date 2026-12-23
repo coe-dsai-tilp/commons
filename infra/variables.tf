@@ -237,6 +237,66 @@ variable "db_log_min_duration_ms" {
   default     = 500
 }
 
+# --- Backups ---------------------------------------------------------------
+#
+# The rotation in decision D10a, and where it is written. The counts are the
+# design: 48 half-hourly is a day, 49 three-hourly is a week, 31 daily is a
+# month, 52 weekly is a year, and a six-monthly copy goes to Deep Archive.
+
+variable "db_backup_prefix" {
+  description = "Prefix inside the archive bucket that holds the PostgreSQL dumps: <prefix>/rotating/<tier>/ for the four rotating tiers, <prefix>/six-monthly/ for the Deep Archive copies. One value feeds the storage lifecycle rules, the dump script and the worker's IAM grant."
+  type        = string
+  default     = "db-backups"
+}
+
+variable "archive_audit_prefix" {
+  description = "Prefix inside the archive bucket that holds audit archives. The seven-year expiry rule is filtered to it, because an unfiltered rule would also expire the six-monthly dumps in the same bucket."
+  type        = string
+  default     = "audit/"
+}
+
+variable "backup_keep_half_hourly" {
+  description = "Half-hourly dumps kept: one day. Decision D10a."
+  type        = number
+  default     = 48
+}
+
+variable "backup_keep_three_hourly" {
+  description = "Three-hourly dumps kept: one week. Decision D10a."
+  type        = number
+  default     = 49
+}
+
+variable "backup_keep_daily" {
+  description = "Daily dumps kept: a month. Decision D10a."
+  type        = number
+  default     = 31
+}
+
+variable "backup_keep_weekly" {
+  description = "Weekly dumps kept: a year. Decision D10a."
+  type        = number
+  default     = 52
+}
+
+variable "backup_keep_six_monthly" {
+  description = "Six-monthly dumps kept. 0 keeps all: two a year in Deep Archive is small, and D10a asks for one every six months beyond the yearly tiers."
+  type        = number
+  default     = 0
+}
+
+variable "backup_max_age_minutes" {
+  description = "Age at which the newest dump counts as too old. Ninety minutes is three missed half-hourly runs, so one failed dump is a journal line and three are a page."
+  type        = number
+  default     = 90
+}
+
+variable "backup_deep_archive_min_days" {
+  description = "How long a replaced six-monthly copy is kept before S3 deletes the old version. Deep Archive bills a 180-day minimum storage duration."
+  type        = number
+  default     = 180
+}
+
 # --- Queue -----------------------------------------------------------------
 
 variable "queue_visibility_timeout" {

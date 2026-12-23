@@ -96,3 +96,13 @@ output "image_repository_url" {
   description = "ECR repository the application image is pushed to and pulled from. Push with docker push <url>:<commit>, then set container_image to the same string."
   value       = module.registry.repository_url
 }
+
+output "backup_install_document" {
+  description = "SSM document that installs the PostgreSQL dump timer on the worker. Run it once after the first apply, and again after any change to the backup module."
+  value       = module.backup.install_document_name
+}
+
+output "backup_age_alarm" {
+  description = "The one backup-age alarm. In ALARM until a dump exists: that is the alarm doing its job on a stack whose timer has not been installed yet."
+  value       = module.backup.backup_age_alarm_name
+}

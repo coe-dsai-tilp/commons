@@ -230,7 +230,7 @@ Ordered by severity, then number.
 > With those, the gap with RDS is mostly PITR and the
 > compliance story.  We can deal with that later.
 
-> HARSH/RIYA (2026-12-22): Taken, and the line above is withdrawn: "self-hosting costs hours of attention every month" was the wrong way to put it. The breakdown is right and most of it is the same work on RDS. If the database team chooses a server we run, the infra position is sir's three conditions and nothing more: encrypted dumps copied off host, one tested restore, and health checks on backup age and disk usage. What that path gives up is PITR: recovery is to the last dump, so losing a day of data has to be a written acceptance rather than an accident. Whether the pilot runs RDS or a server we run is Keshav's and Rabeeh's call, not infra's, and this tree stays on RDS until they make it.
+> HARSH/RIYA (2026-12-22): Taken, and the line above is withdrawn: "self-hosting costs hours of attention every month" was the wrong way to put it. The breakdown is right and most of it is the same work on RDS. If the database team chooses a server we run, the infra position is sir's three conditions and nothing more: encrypted dumps copied off host, one tested restore, and health checks on backup age and disk usage. What that path gives up is PITR: recovery is to the last dump, and D10a's half-hourly tier is the copy a restore starts from, so the exposure is thirty minutes rather than the day an earlier draft of this note accepted. Whether the pilot runs RDS or a server we run is Keshav's and Rabeeh's call, not infra's, and this tree stays on RDS until they make it.
 
 ### X6. Backups do not go to the private storage bucket
 

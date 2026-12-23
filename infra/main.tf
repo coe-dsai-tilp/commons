@@ -31,7 +31,13 @@ module "storage" {
   name               = local.name
   s3_vpc_endpoint_id = module.network.s3_vpc_endpoint_id
   logpush_role_arns  = var.logpush_role_arns
-  tags               = local.tags
+
+  # One prefix, three consumers: the lifecycle rules here, the dump script in
+  # modules/backup, and the worker's IAM grant in modules/compute.
+  db_backup_prefix             = var.db_backup_prefix
+  archive_audit_prefix         = var.archive_audit_prefix
+  backup_deep_archive_min_days = var.backup_deep_archive_min_days
+  tags                         = local.tags
 }
 
 module "database" {
@@ -53,6 +59,31 @@ module "database" {
   log_min_duration_ms   = var.db_log_min_duration_ms
   alarm_actions         = [module.alerts.topic_arn]
   tags                  = local.tags
+}
+
+# The dump path from D10a. It sits after the database and storage because it
+# needs the archive bucket and the migrator login, and before compute because
+# the worker reads the passphrase it creates.
+module "backup" {
+  source = "./modules/backup"
+
+  name              = local.name
+  region            = var.aws_region
+  bucket_archive_id = module.storage.bucket_archive_id
+  kms_key_s3_arn    = module.storage.kms_key_arn
+
+  db_backup_prefix        = var.db_backup_prefix
+  database_url_secret_arn = module.database.secret_migrator_arn
+
+  keep_half_hourly  = var.backup_keep_half_hourly
+  keep_three_hourly = var.backup_keep_three_hourly
+  keep_daily        = var.backup_keep_daily
+  keep_weekly       = var.backup_keep_weekly
+  keep_six_monthly  = var.backup_keep_six_monthly
+
+  max_backup_age_minutes = var.backup_max_age_minutes
+  alarm_actions          = [module.alerts.topic_arn]
+  tags                   = local.tags
 }
 
 module "queue" {
@@ -100,6 +131,7 @@ module "compute" {
   bucket_forum_arn   = module.storage.bucket_forum_arn
   bucket_forum_id    = module.storage.bucket_forum_id
   bucket_archive_arn = module.storage.bucket_archive_arn
+  bucket_archive_id  = module.storage.bucket_archive_id
   kms_key_s3_arn     = module.storage.kms_key_arn
   kms_key_rds_arn    = module.database.kms_key_arn
   ecr_repository_arn = module.registry.repository_arn
@@ -107,6 +139,9 @@ module "compute" {
 
   app_log_retention_days  = var.app_log_retention_days
   enable_cloudwatch_agent = var.enable_cloudwatch_agent
+
+  db_backup_prefix             = var.db_backup_prefix
+  secret_backup_passphrase_arn = module.backup.dump_passphrase_secret_arn
 
   queue_arn = module.queue.queue_arn
   queue_url = module.queue.queue_url

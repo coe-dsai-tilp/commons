@@ -23,6 +23,7 @@ Checks at the bottom.
 | IAM | One role and one instance profile per service, least privilege: the edge can only read content, the API can only write uploads and list content keys, the worker can read uploads and write content |
 | Secrets | One Secrets Manager secret per database login, plus the RDS-managed master secret. Nothing is committed and nothing appears in state in clear text except the generated passwords, which is why state is a secret |
 | Jobs | Two SSM documents: the migration gate, and the hourly maintenance task. One EventBridge schedule invokes maintenance |
+| Backups | A systemd timer on the worker every 30 minutes: a compressed `pg_dump`, encrypted on the host, uploaded to `db-backups/rotating/<tier>/` in Glacier Instant Retrieval and, every six months, to `db-backups/six-monthly/` in Deep Archive. Pruned by count per tier: 48 half-hourly, 49 three-hourly, 31 daily, 52 weekly, all six-monthly. One `BackupAgeSeconds` alarm. The install document is `<name>-backup-install`; `docs/backup-restore.md` is the runbook and the drill |
 
 ## Layout
 
@@ -39,10 +40,12 @@ Checks at the bottom.
 │   ├── queue/               SQS and its dead-letter queue
 │   ├── registry/            the ECR repository the image is pushed to
 │   ├── compute/             IAM, instances, Elastic IP, SSM session logging
+│   ├── backup/              the dump timer, its scripts, its alarm, its install document
 │   └── maintenance/         SSM documents and the hourly schedule
 ├── docs/
 │   ├── decisions.md         every default the design left open, and why
 │   ├── deploy.md            the runbook: first apply, gate, restore, teardown
+│   ├── backup-restore.md    what the dump timer does, and the timed restore drill
 │   ├── review-findings.md   which review findings this closes
 │   └── rbac-consistency.md  how the database roles match the rbac repository
 └── scripts/check.sh         fmt, validate, module validate, tflint
@@ -189,7 +192,7 @@ Last run 2026-12-22, on Terraform 1.17.3 and AWS provider 6.75.0:
 - `terraform fmt -check -recursive`: clean
 - `terraform init -backend=false`: providers resolved, no AWS call
 - `terraform validate`: valid
-- module validate for all eight modules: valid
+- module validate for all nine modules: valid
 - `tflint --recursive` with the bundled ruleset: 0 issues
 
 Still no plan, still no apply. Everything below that is a statement about what

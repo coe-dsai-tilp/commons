@@ -87,6 +87,14 @@ snapshots encrypted with a customer-managed key. RPO and RTO are written down
 in decision D9: RPO five minutes, RTO about an hour for the pilot, both to be
 tested with a real restore before anyone relies on them.
 
+**And the second path, added 2026-12-24:** the dump rotation in D10a is built in
+`modules/backup`. A timer on the worker dumps, encrypts, uploads and prunes; the
+worker's grant is scoped to the dump prefix; the archive lifecycle rules are
+filtered so nothing expires the six-monthly copies; and one `BackupAgeSeconds`
+alarm covers a timer that stopped. The restore drill and the Deep Archive gap
+are in `docs/backup-restore.md`. The drill has not been run against a live
+database yet, so the dump path's RTO is a target too.
+
 ## Infrastructure-shaped findings beyond the five
 
 | Finding | State |

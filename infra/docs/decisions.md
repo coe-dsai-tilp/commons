@@ -170,8 +170,11 @@ before anyone puts them in a policy document. `docs/deploy.md` has the drill.
 **If the database team moves to a self-hosted server**, this decision is not the
 backup plan any more. Sir's position on X5 and X6 (2026-12-21) is the plan then:
 encrypted dumps copied off host, one tested restore, health checks on backup age
-and disk usage, and the rotation in D10a. RPO becomes the dump interval, which is
-a written acceptance of losing up to a day, and PITR is what that path gives up.
+and disk usage, and the rotation in D10a. RPO becomes the dump interval, and the
+dump interval is **thirty minutes**, not a day: D10a's half-hourly tier is the
+copy a restore starts from, and the older tiers are how far back you can reach,
+not how much data is at risk. PITR is still what that path gives up: recovery is
+to a dump, not to a second.
 
 **Raise it:** 35 days is the RDS maximum. It costs storage, not a new resource.
 
@@ -186,6 +189,13 @@ Retrieval after 90 days.
 design guesses one year for audit events and marks it "legal to confirm".
 
 **This is a legal question, not an engineering one.**
+
+**Layout:** the bucket holds three prefixes with three lifetimes, and the
+lifecycle rules are filtered to them: `audit/` for audit archives (seven years),
+`db-backups/rotating/` for the dump tiers the backup script prunes by count, and
+`db-backups/six-monthly/` for the Deep Archive copies, which no rule expires.
+An object written outside those prefixes gets no lifecycle at all: a rule that
+cannot exclude a prefix is worse than no rule.
 
 **Not done:** object lock. The archive bucket is versioned and lifecycle-managed
 but not immutable. If a records requirement says the archive cannot be deleted
@@ -217,8 +227,34 @@ file on the instance), and a health check covers backup age and disk usage.
 **A systemd timer, not a cron job.** A cron job that fails does so silently. A
 failed timer is in `systemctl --failed` and the journal.
 
-**Not built.** Nothing in this tree takes a dump yet. The rotation above is what
-the work implements if the database team chooses a server we run.
+**Built 2026-12-24.** `modules/backup` is the plumbing, and it does not wait for
+D1: it connects with a Postgres connection string from a secret, so it works
+against RDS or against a server we run without a change.
+
+- **One systemd timer**, every thirty minutes, on the worker. One unit and one
+  failure surface rather than five timers: the run looks at the UTC half-hour
+  slot it fired in and writes every tier that slot belongs to, so a missed slot
+  is visible as a missing object rather than as four timers that each have to be
+  watched.
+- **The dump** is `pg_dump --format=custom`, compressed, checked with
+  `pg_restore --list` before it is uploaded, then encrypted with a passphrase
+  from Secrets Manager. The bucket's SSE-KMS protects the object; the passphrase
+  protects the file while it is on the instance, which the bucket key cannot do.
+- **Where it lands**: `<prefix>/rotating/<tier>/<UTC stamp>.dump.enc` in Glacier
+  Instant Retrieval, and `<prefix>/six-monthly/<UTC stamp>.dump.enc` in Deep
+  Archive. Pruning is by count, per tier, least recent first, which is why the
+  worker role needs `s3:ListBucket` and `s3:DeleteObject` scoped to the prefix
+  and not only `s3:PutObject`.
+- **The lifecycle rules** are filtered to those prefixes in `modules/storage`,
+  and the seven-year expiry rule is filtered to `audit/`. The unfiltered rule
+  that stood there would have expired the six-monthly copies at 2555 days.
+- **One alarm**, `BackupAgeSeconds`, in this module with the backups: the script
+  publishes the age of the newest object after every run, successful or not, and
+  the alarm fires on ninety minutes without a fresh one, or on no data at all.
+- **One drill**, `docs/backup-restore.md`: `commons-pg-restore` restores a dump
+  into a scratch database and prints the elapsed seconds. It has not been run
+  against a live database yet, and the Deep Archive retrieval path is untested;
+  both are written down there rather than assumed.
 
 ---
 

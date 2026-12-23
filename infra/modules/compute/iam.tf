@@ -237,11 +237,34 @@ data "aws_iam_policy_document" "worker" {
     resources = ["${var.bucket_forum_arn}/*"]
   }
 
+  # D10a: the dump timer runs on this host, so this is where the dump is
+  # written, listed and pruned. PutObject alone (what stood here) let the dump
+  # be written and never pruned: the rotation in D10a needs to see the objects
+  # it is rotating, and to delete the ones past their tier's count.
+  #
+  # Scoped to the dump prefix, not the bucket: the worker still cannot list or
+  # delete anything else in the archive, and GetObject is there because a
+  # restore drill reads a dump back from the same host.
   statement {
-    sid       = "Archive"
+    sid       = "ArchiveBackups"
     effect    = "Allow"
-    actions   = ["s3:PutObject"]
-    resources = ["${var.bucket_archive_arn}/*"]
+    actions   = ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"]
+    resources = ["${var.bucket_archive_arn}/${var.db_backup_prefix}/*"]
+  }
+
+  # Listing is a bucket-level action, so the prefix goes in the condition
+  # instead: ListObjectsV2 under db-backups/ and nowhere else.
+  statement {
+    sid       = "ListArchiveBackups"
+    effect    = "Allow"
+    actions   = ["s3:ListBucket"]
+    resources = [var.bucket_archive_arn]
+
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["${var.db_backup_prefix}/*"]
+    }
   }
 
   statement {
@@ -262,6 +285,16 @@ data "aws_iam_policy_document" "worker" {
     effect    = "Allow"
     actions   = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
     resources = [var.secret_worker_arn]
+  }
+
+  # The dump script encrypts with this passphrase before it uploads, and the
+  # restore script decrypts with it. Both run on this host, so this role reads
+  # it and nothing else does.
+  statement {
+    sid       = "ReadBackupPassphrase"
+    effect    = "Allow"
+    actions   = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
+    resources = [var.secret_backup_passphrase_arn]
   }
 
   # The migration gate runs here, before a new version is deployed.

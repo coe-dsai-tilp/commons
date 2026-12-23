@@ -33,6 +33,21 @@ instance_type_api    = "t4g.small"
 instance_type_worker = "t4g.medium"
 enable_forum         = true
 
+# --- Backups ---------------------------------------------------------------
+#
+# The D10a rotation. These are the design's counts; change them only with the
+# decision.
+backup_keep_half_hourly = 48
+backup_keep_three_hourly = 49
+backup_keep_daily        = 31
+backup_keep_weekly       = 52
+# 0 keeps every six-monthly copy, which is two a year in Deep Archive.
+backup_keep_six_monthly = 0
+# Ninety minutes is three missed half-hourly runs.
+backup_max_age_minutes = 90
+# Where the dumps live inside the archive bucket.
+db_backup_prefix = "db-backups"
+
 # --- Migration gate --------------------------------------------------------
 #
 # The image that carries dbmate, the migrations and src/bootstrap. Leave empty
