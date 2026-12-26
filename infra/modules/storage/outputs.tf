@@ -7,3 +7,7 @@ output "bucket_forum_arn" { value = aws_s3_bucket.forum.arn }
 output "bucket_archive_id" { value = aws_s3_bucket.archive.id }
 output "bucket_archive_arn" { value = aws_s3_bucket.archive.arn }
 output "kms_key_arn" { value = aws_kms_key.s3.arn }
+output "bucket_access_logs_id" { value = aws_s3_bucket.access_logs.id }
+output "bucket_access_logs_arn" { value = aws_s3_bucket.access_logs.arn }
+output "bucket_logpush_id" { value = aws_s3_bucket.logpush.id }
+output "bucket_logpush_arn" { value = aws_s3_bucket.logpush.arn }

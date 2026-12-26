@@ -1,0 +1,15 @@
+# Line endings.
+#
+# Everything here that runs on a Linux host arrives with LF, whatever machine
+# checked it out. The migration gate travels inside an SSM document built with
+# file() from modules/maintenance/scripts/migrate.sh, so a Windows checkout with
+# core.autocrlf turned its shebang into "#!/bin/bash\r": the kernel reads that
+# as an interpreter that does not exist and the gate dies with exit 127 before
+# its first line runs. A pilot run on 2026-12-23 hit exactly that; see
+# infra/docs/updates/2026-12-23-pilot-run-findings.md.
+#
+# The .sql files travel the same way, into SSM parameters that psql reads, and
+# the .tftpl is the first-boot script cloud-init runs.
+*.sh    text eol=lf
+*.tftpl text eol=lf
+*.sql   text eol=lf

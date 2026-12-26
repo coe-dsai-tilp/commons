@@ -31,6 +31,12 @@ variable "archive_expiry_days" {
   default     = 2555
 }
 
+variable "logpush_role_arns" {
+  description = "IAM role ARNs that Cloudflare Logpush assumes to write edge logs. Create the role in Cloudflare's Logpush setup for this bucket and paste its ARN here. Empty means the Logpush bucket accepts no writes: nothing is configured until the role exists."
+  type        = list(string)
+  default     = []
+}
+
 variable "tags" {
   type = map(string)
 }
