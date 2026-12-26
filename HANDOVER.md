@@ -194,3 +194,15 @@ Recorded decisions, from the user:
   dumped. Dump it in the same month as the previous one, or expect a diff.
 - Peer sessions exist (`ListAgents`). They may be editing the same tree. Run
   `git status` before you edit or commit.
+
+## Infrastructure (`infra/`)
+
+Release `0.1.0`; see `CHANGELOG.md`. `infra/HANDOVER.md` is the stack's own
+handover: what it provisions, the shape of the network, how to plan and apply,
+what still blocks a first apply, what it costs per month, and the traps that
+leave something billing after a destroy. `infra/README.md` is the module map and
+the list of defects the 2026-12-22 and 2026-12-23 passes fixed.
+
+The Terraform is validated but the tree in this state has not been applied. The
+pilot of 2026-12-23 ran the tree before those fixes and was destroyed
+afterwards. Nothing in `infra/` installs the application.

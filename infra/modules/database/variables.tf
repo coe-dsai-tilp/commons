@@ -32,6 +32,12 @@ variable "master_username" {
   default     = "commons_master"
 }
 
+variable "log_retention_days" {
+  description = "Retention for the PostgreSQL and upgrade log groups RDS exports. Without a group created here, RDS creates its own and the logs are kept forever."
+  type        = number
+  default     = 365
+}
+
 variable "alarm_actions" {
   description = "SNS topic ARNs for the database alarms."
   type        = list(string)
