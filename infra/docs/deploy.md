@@ -184,6 +184,6 @@ terraform output
   security groups.
 - `db_credentials_secret_arns`: one per login. Read the JSON; do not copy the
   password anywhere.
-- `bucket_names`: four buckets, all private.
+- `bucket_names`: six buckets, all private.
 - `edge_public_ip`: point the edge provider's DNS at this address.
 - `instance_ids`: for SSM. There is no SSH.

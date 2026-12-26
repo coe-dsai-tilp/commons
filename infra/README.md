@@ -6,9 +6,16 @@ with point-in-time recovery, six private buckets with lifecycle rules, the job
 queue, four hosts, the IAM roles each one runs under, the secrets, and the two
 scheduled jobs the design assumed somebody had written.
 
-Nothing here has been applied. There are no AWS calls in this tree, no state
-file, and no account id baked in. `terraform validate` and `tflint` pass; see
-Checks at the bottom.
+This tree has been applied once: a pilot stack on a test account on 2026-12-23,
+destroyed afterwards. The defects that run found are fixed in the commits after
+it, so what is here now is reviewed and validated but has not itself been
+applied. There is no state file in the repository and no account id baked in.
+`terraform validate` passes on the root and on all eight modules; see Checks at
+the bottom.
+
+This is release 0.1.0. What it adds, and why it is not 1.0.0, is in
+`../CHANGELOG.md`. The short handover, with the cost per month and the teardown
+traps, is `HANDOVER.md` beside this file.
 
 ## What it creates
 
@@ -170,11 +177,28 @@ invisible from a green `validate`.
    belongs in the input. As written, the schedule fires and calls nothing, and
    no alarm covers a schedule that never succeeds.
 
-One thing found and left alone, because it needs a decision rather than a
-patch: nothing installs Docker on the worker, so the migration gate's first
-`docker run` fails on a fresh apply. The gate is the one documented step
-between a first apply and a working database, so this is the next thing to
-fix.
+## What the 2026-12-23 pilot found
+
+A pilot stack was applied on a test account, the migration gate was run on both
+databases, and a toy service was served through it. It was destroyed
+afterwards. The four defects that stopped the run are fixed here, and so are two
+of the three gaps it hit:
+
+- the gate document shipped with CRLF line endings and died with exit 127
+  before its first line. `.gitattributes` pins `*.sh`, `*.sql` and `*.tftpl` to
+  LF, and the documents are built from LF content.
+- the gate read host and port out of the RDS master secret, which carries only a
+  username and a password.
+- Postgres 16 needs `ADMIN OPTION` to hand out a role, so the bootstrap grants
+  it.
+- nothing made the migration role the owner of the database, so `dbmate up`
+  failed. The bootstrap sets the owner of both databases.
+- Docker and the registry login are installed at first boot, and the worker can
+  read the secrets the gate needs.
+
+Still open: there is no migrations image and no Dockerfile in this repository,
+so the gate's prerequisite cannot be met from here. The whole record is in
+`docs/updates/2026-12-23-pilot-run-findings.md`.
 
 ## Checks
 
@@ -184,16 +208,19 @@ Run from this directory:
 ./scripts/check.sh
 ```
 
-Last run 2026-12-22, on Terraform 1.17.3 and AWS provider 6.75.0:
+Last run 2026-12-26, on Terraform 1.17.3 and AWS provider 6.75.0:
 
 - `terraform fmt -check -recursive`: clean
 - `terraform init -backend=false`: providers resolved, no AWS call
 - `terraform validate`: valid
 - module validate for all eight modules: valid
-- `tflint --recursive` with the bundled ruleset: 0 issues
 
-Still no plan, still no apply. Everything below that is a statement about what
-the code says, not about an account.
+`tflint` was not installed on the machine that ran those checks. The last
+recorded run is 2026-12-22, with the bundled ruleset, zero issues.
+
+No plan and no apply were run against the tree in this state. Everything above
+is a statement about what the code says, not about an account. The pilot of
+2026-12-23 ran the tree as it was before the fixes listed above.
 
 There is no `terraform plan` in that list on purpose: a plan reads the account.
 The first plan is a step in `docs/deploy.md`, not a build check.
