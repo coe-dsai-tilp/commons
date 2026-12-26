@@ -938,7 +938,7 @@ Jobs are polled at their `Location` (webhooks are future, section 6).
 | `qb.build` | `POST /courses/{course}/question-bank/versions` | `{"question_bank_id": "…", "version_no": 2}` |
 | `run.purge` | `POST /runs/{run}/suspend` | `{"purged": true}` |
 | `run.rebuild_public` | `POST /runs/{run}/restore`, any change of access (narrowing or widening), a new revision of a public Run | `{"rev_no": 4}` |
-| `run.status_move` | System, at the Run's dates | `{"from": "scheduled", "to": "enrolling"}` |
+| `run.status_move` | Not queued. The worker moves the Run directly (section 5.4) | None |
 | `certificate.issue` | System, when `certificate_rules` are met | `{"serial": "…"}` |
 | `user.erasure` | `POST /users/me/erasure` | `{"erased": true}` |
 | `system.identity_lock` | System, at `onboarding_ends_at` | `{"user": {"id": "…"}}` |
@@ -1000,7 +1000,7 @@ used in the data model and the scenarios.
 | `run.create`, `run.update` | Run create and `PATCH` |
 | `run.submit`, `run.approve`, `run.reject`, `run.archive` | The state actions |
 | `run.suspend`, `run.restore` | The kill-switch (flow 5) |
-| `run.move` | System status move (`run.status_move` Job) |
+| `run.move` | System status move, by the worker at the Run's dates, or by a date change |
 | `run.purge` | The public copy is removed and the CDN purged. `detail` holds the purge result |
 | `upload.create`, `upload.complete`, `upload.abort` | Upload calls (not parts) |
 | `revision.append` | A revision is appended |
@@ -1863,9 +1863,10 @@ defaults to `closed` _(assumed)_.
   change access. The Course archive (`GET /courses/{course}/runs?archive=true`)
   lists every visible Run, current and past, and `closed` and `archived` alike.
 
-System moves are made by a scheduled job (`run.status_move`), with a null
-actor in AuditEvent (`run.move`). A wrong move returns
-`409 invalid-transition`.
+System moves are made by the worker, which calls `move_due_runs()` in Core
+regularly. It queues no `run.status_move` Job, and writes the AuditEvent
+(`run.move`) with a null actor. A Run that closes also gets a
+`repo.sync_access` Job. A wrong move returns `409 invalid-transition`.
 
 **`PATCH` rules.**
 
