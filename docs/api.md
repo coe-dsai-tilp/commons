@@ -1856,9 +1856,9 @@ defaults to `closed` _(assumed)_.
   `enrolling` _(assumed)_, and after `starts_at` straight to `running`
   _(assumed)_, by the rule above. There is no extra system move.
 - **Restore.** The status returns to `meta.suspended_from`. If that was
-  `scheduled`, `enrolling` or `running` and the dates now imply a later
-  status, the Run goes to that one instead _(assumed)_. `submitted` and
-  `archived` return as they were.
+  `scheduled`, `enrolling`, `running` or `closed`, the Run goes to the status
+  the dates imply now, also backward, because they may have changed while it
+  was suspended _(assumed)_. `submitted` and `archived` return as they were.
 - **`archived`** marks a `closed` Run as no longer maintained. It does not
   change access. The Course archive (`GET /courses/{course}/runs?archive=true`)
   lists every visible Run, current and past, and `closed` and `archived` alike.

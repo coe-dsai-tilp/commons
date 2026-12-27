@@ -541,8 +541,8 @@ def build_paths():
              "or `run.takedown`, and takes no new enrolments or progress. A Job `run.purge` deletes the public copy and purges the CDN; "
              "until it finishes, the CDN may still serve cached files.", "suspended", "run.purge"),
             ("restore", "restoreRun", "Restore a suspended Run", "`run.restore`",
-             "Return to `meta.suspended_from`. If that was `scheduled`, `enrolling` or `running` and the dates now imply a later status, "
-             "the Run goes to that one instead (assumed). `submitted` and `archived` return as they were. A Job `run.rebuild_public` "
+             "Return to `meta.suspended_from`. If that was `scheduled`, `enrolling`, `running` or `closed`, the Run goes to the status "
+             "the dates imply now, also backward (assumed). `submitted` and `archived` return as they were. A Job `run.rebuild_public` "
              "rebuilds the public copy if the access settings call for it. `run.restore` is held by `org_admin`, and by `platform_admin` "
              "as proposed in section 7 point 22, not yet confirmed (assumed).", "enrolling", "run.rebuild_public")]:
         ex = dict(run, status=status, job=jobref(jk))
