@@ -130,7 +130,7 @@ Events that make an entry stale:
 - A grant given or ended.
 - A role's permissions edited. This affects every holder.
 - A user suspended or erased. This happens in Core, so Core must tell authz.
-- A grant reaching its `valid_to`. Nothing is written then, so no message fires. The entry must expire no later than `valid_to`.
+- A grant reaching its `valid_to`. Nothing is written at that moment, so no message fires. For a learner, the worker ends the Enrolment shortly after. The entry must expire no later than `valid_to`.
 
 With several API instances, each with its own cache, each needs the message. Or they share one cache.
 

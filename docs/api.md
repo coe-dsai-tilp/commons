@@ -1383,7 +1383,8 @@ Notes:
   progress when quizzes come in _(assumed)_.
 - The access mode stays in force after `closed` and `archived`.
 - A `learner` grant is active while the Enrolment is `enrolled`,
-  `completed` or `certified`. Withdrawal ends it (flow 4).
+  `completed` or `certified`, unless its end date has passed. Withdrawal
+  ends it (flow 4).
 
 **Public items through the API.** For an item the table resolves as Public,
 `GET /runs/{run}/items/{item_id}` returns `200` with the Item read JSON,
@@ -1471,20 +1472,26 @@ In one transaction the API:
    = `current_rev`), or reactivates a `withdrawn` or `removed` one, because
    `(user_id, run_id)` is unique. Reactivation keeps the row and its
    progress, and sets `status` `enrolled`, `enrolled_at` now, `joined_rev`
-   the current revision and `source` `self` _(assumed)_.
+   the current revision and `source` `self` _(assumed)_. An `enrolled` one
+   that is no longer active is reactivated too. A `completed` one stays as
+   it is, and the User only gets a new grant.
 6. Creates the `learner` grant at Run scope, `granted_by` the User
    themselves _(assumed)_.
 7. Writes AuditEvents `enrolment.create` (or `enrolment.reactivate`) and
-   `role.grant`.
+   `role.grant`. For a `completed` Enrolment, only `role.grant`.
 
 Returns `201` with the Enrolment for a first enrolment (`Location`
 `/enrolments/{id}`), and `200` with the Enrolment for a reactivation.
 
+**Active Enrolment.** One that is `enrolled`, `completed` or `certified`, and
+whose `learner` grants have not all ended. One that is still to start counts as
+not ended. A seat goes with access, so only an active Enrolment takes a seat.
+
 **Grant by a moderator.** A holder of `role.grant:learner` (for example a
 `course_moderator`) may grant `learner` through `POST /role-grants`. Every
 `learner` grant has an Enrolment, so in the same transaction the API creates
-the Enrolment (or reactivates a `withdrawn` or `removed` one) with `source`
-`admin`. This path bypasses the enrolment window and `capacity`, and is
+the Enrolment (or reactivates one, as in step 5) with `source` `admin`. This
+path bypasses the enrolment window and `capacity`, and is
 audited (`role.grant`, `enrolment.create` or `enrolment.reactivate`). The other checks hold: `learner` is granted at Run
 scope only (`422 validation`), and an active Enrolment gives `409 already-enrolled`.
 Step 1 also holds: a grant for a suspended User, or one whose on-boarding is not
@@ -1505,6 +1512,12 @@ Enrolment.
 `POST /role-grants/{id}/end`. The API then sets the Enrolment to `removed` in
 the same transaction _(assumed)_. A `removed` User may enrol again later,
 which reactivates the same row, as above.
+
+**End date.** A `learner` grant may have a `valid_to`. When it passes, and the
+User has no other `learner` grant on the Run, now or upcoming, the worker sets
+an `enrolled` Enrolment to `removed`, and writes `enrolment.remove` with a null
+actor. A `completed` one stays `completed`. The User can be added again, or
+enrol again while the window is open, and then without an end date.
 
 ### Flow 5. Takedown
 
@@ -1996,7 +2009,8 @@ The Job's result carries the new `question_bank_id` and `version_no`
   checked on each progress write and by a nightly sweep. Or the learner marks
   it with `POST /enrolments/{id}/complete`, even with items unfinished. It
   stays `completed`, even if items are added later. The call gets
-  `409 invalid-transition` unless the Enrolment is `enrolled` _(assumed)_.
+  `409 invalid-transition` unless the Enrolment is `enrolled` _(assumed)_ and
+  active (flow 4).
 - The UI offers to mark the unfinished items `done` in bulk while marking
   complete. It sends `mark_items_done: true` _(the field is assumed)_.
 - `certified` is set when a Certificate is issued. Issue is a lower priority.

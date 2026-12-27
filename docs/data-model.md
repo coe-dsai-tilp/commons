@@ -205,7 +205,7 @@ Rules:
 | Role | Scope | Permissions |
 |------|-------|-------------|
 | `run_auditor` | platform (default) | `content.read` (`open` Runs) and `preview.read` (`preview` Runs), read-only, within what the Run's access mode allows. Granted to every User at on-boarding, with `granted_by` null. Academic sense: someone who audits a course without credit. No attempts, posts or certificates |
-| `learner` | run | `content.read`, `content.read_enrolled`, `attempt.create`, `post.create`, `post.read`, `certificate.read_own`. A stored grant, created on enrolment and ended on withdrawal. `content.read_enrolled` is held by this role only |
+| `learner` | run | `content.read`, `content.read_enrolled`, `attempt.create`, `post.create`, `post.read`, `certificate.read_own`. A stored grant, created on enrolment, and ended on withdrawal, on removal or at its end date. `content.read_enrolled` is held by this role only |
 | `author` | run, course, org | `run.create` (course or org scope), `run.write`, `repo.read`, `revision.append`, `qb.write`, `run.submit`, `course.update` (course scope), `post.read`, `note.create` _(assumed)_ |
 | `course_moderator` | run, course, org | everything `author` has, and `run.approve`, `run.reject`, `role.grant:author` and `role.grant:learner` within the scope (confirmed), `role.read` |
 | `forum_moderator` | run, course, org | `post.read`, `post.create`, `post.moderate`, `report.handle`, `infraction.record` |
@@ -367,7 +367,7 @@ keeps them auditable.
 | `name`           | text         | For example "Jan 2027 batch"                             |
 | `starts_at`, `ends_at` | timestamptz, null | `ends_at` null for self-paced _(assumed)_. May be null while `draft`; approval needs them set, and a null `ends_at` counts as set |
 | `enrol_opens_at`, `enrol_closes_at` | timestamptz, null | Self-enrolment window. May be null while `draft` |
-| `capacity`       | int, null    |                                                          |
+| `capacity`       | int, null    | Seats. Only active Enrolments take one (api.md, flow 4)  |
 | `certificate_rules` | jsonb     | For example pass mark. Validated against a schema. A change is a visible revision _(assumed)_ |
 | `meta`           | jsonb        | Unforeseen details. GIN-indexed. Authors are not kept here: they are the Users with an `author` grant on the Run |
 | `revisions`      | jsonb        | Append-only array of updates. See below                  |
@@ -558,6 +558,10 @@ row goes back to `enrolled` and keeps its progress (api.md section
 7 item 21). A `learner` grant made by a moderator creates or reactivates the
 Enrolment with `source` `admin`, outside the window and `capacity`. Every change is audited. A minor
 may enrol by either path, and the guardian is told (api.md section 7 item 20).
+
+When the last `learner` grant reaches its end date, the worker sets an `enrolled`
+Enrolment to `removed`. A `completed` one stays `completed`, also when the User is
+added again (api.md, flow 4).
 
 ### Attempt and Progress
 
