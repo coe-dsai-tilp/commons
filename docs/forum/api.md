@@ -118,7 +118,7 @@ reply shows no `body` to anyone but handlers.
 | `POST /threads/search` | Search what the caller sees. Fields below | Signed in |
 | `POST /threads/{thread}/status` | `{"status": "…", "resolution": "…"}`. See transitions. `200` Thread | Handler, or the author for `withdrawn` |
 | `POST /threads/{thread}/assign` | `{"assignee": "<user id>" \| null}`. `200` Thread | Handler |
-| `PUT /threads/{thread}/participants` | `{"users": ["<user id>", …]}`, at most 10. Invites people to a private thread, for example a poster to a report that concerns them. `200` Thread | Handler |
+| `PUT /threads/{thread}/participants` | `{"users": ["<user id>", …]}`, at most 10. Invites people to a private thread, for example a staff member who gives facts on a grievance. Whom a report or grievance is about cannot be invited. `200` Thread | Handler |
 | `GET /threads/{thread}/events` | History, oldest first. Paged | Handler |
 
 **Create body**

@@ -269,7 +269,7 @@ def build_paths():
            "handler of the type", params=["Thread"], body="AssignBody", body_example={"assignee": OTTER}, idem=True,
            ok_resp=ok_response("The Thread.", "Thread", THREAD_EX, {"ETag": H("ETag")})),
         op("put", "/threads/{thread}/participants", "setThreadParticipants", "Threads", "Invite participants",
-           "Replaces the invited participants of a private thread, at most 10. For example a poster invited to a report that concerns them.",
+           "Replaces the invited participants of a private thread, at most 10. For example a staff member who gives facts on a grievance. Whom a report or grievance is about cannot be invited.",
            "handler of the type", params=["Thread"], body="ParticipantsBody", body_example={"users": [OTTER]},
            ok_resp=ok_response("The Thread.", "Thread", THREAD_EX, {"ETag": H("ETag")})),
         op("get", "/threads/{thread}/events", "listThreadEvents", "Threads", "Read a thread's history",

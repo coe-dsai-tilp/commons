@@ -1052,7 +1052,7 @@
           "Threads"
         ],
         "summary": "Invite participants",
-        "description": "Replaces the invited participants of a private thread, at most 10. For example a poster invited to a report that concerns them.",
+        "description": "Replaces the invited participants of a private thread, at most 10. For example a staff member who gives facts on a grievance. Whom a report or grievance is about cannot be invited.",
         "parameters": [
           {
             "$ref": "#/components/parameters/Thread"
