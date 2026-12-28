@@ -9,3 +9,5 @@ output "instance_role_arns" {
   value = { for k, r in aws_iam_role.service : k => r.arn }
 }
 output "ami_id" { value = data.aws_ami.al2023.id }
+output "session_preferences_document" { value = aws_ssm_document.session_preferences.name }
+output "ssm_session_log_group" { value = aws_cloudwatch_log_group.ssm_sessions.name }

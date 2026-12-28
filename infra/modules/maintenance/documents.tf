@@ -92,7 +92,14 @@ resource "aws_ssm_document" "migrate" {
         action = "aws:runShellScript"
         name   = "migrationGate"
         inputs = {
-          runCommand = [file("${path.module}/scripts/migrate.sh")]
+          # LF, always. The host runs this as a shell script, so the newlines are
+          # not cosmetic: with CRLF the shebang is "#!/bin/bash\r", which the
+          # kernel reads as an interpreter that does not exist, and the run dies
+          # with exit 127 before the first line of the script. .gitattributes
+          # pins the file to LF in every checkout; this strips a stray CR from a
+          # checkout that predates it, so what runs on the host cannot depend on
+          # the machine that applied the stack.
+          runCommand = [replace(file("${path.module}/scripts/migrate.sh"), "\r\n", "\n")]
         }
       },
     ]
@@ -134,7 +141,8 @@ resource "aws_ssm_document" "maintenance" {
         action = "aws:runShellScript"
         name   = "maintenance"
         inputs = {
-          runCommand       = [file("${path.module}/scripts/maintenance.sh")]
+          # LF for the same reason as the gate above.
+          runCommand       = [replace(file("${path.module}/scripts/maintenance.sh"), "\r\n", "\n")]
           executionTimeout = "600"
           workingDirectory = "/var/lib/commons"
         }

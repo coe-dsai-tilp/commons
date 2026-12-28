@@ -107,6 +107,13 @@ Ordered by severity, then number.
 
 > BVR:
 
+> HARSH/RIYA (2026-12-21): Implemented as option 1 in `modules/network/main.tf`: explicit egress per group, the edge to the API on 8080 and the forum on 8081, api/worker/forum to the db group on 5432, 443 to the S3 managed prefix list, 443 to the internet through the NAT, and DNS to the VPC resolver. Nothing else. Recorded as decision D19 and marked there as implemented pending your approval, because X1 has no decision line. Two connections we did not open, which need a decision: the forum calling the API, and the API calling the forum (`docs/api-internal.md` sections 1 and 5). The forum cannot work without them, and `docs/architecture.md` does not list them.
+
+> BVR: Two connections we did not open: Yes, they need
+> to be opened up.
+
+> HARSH/RIYA (2026-12-22): Opened. Three rules in `modules/network/main.tf`, each on both sides, because a connection needs the rule on the host that starts it and on the host that answers: the forum to the API on 8080 (`docs/api-internal.md` section 1: permissions, run scope, user lookup, notices), the API to the forum on 8081 (section 5: the staff note when a Run is rejected), and the workers to the forum on 8081 (section 5: the erasure, which runs on the worker because that is the host the `user.erasure` job runs on). D19 is corrected to match: it recorded all three as not opened.
+
 ### X2. The origin is locked by IP only
 
 **Severity:** High  
@@ -121,6 +128,8 @@ Ordered by severity, then number.
 3. Accept IP only for the pilot, and write it down.
 
 > BVR (Decision): Option 3.
+
+> HARSH/RIYA (2026-12-21): Recorded in `infra/README.md` under Accepted risks, with the Host-header consequence spelled out, and the nginx default server that drops unknown Hosts noted there as the cheap mitigation. Nothing in Terraform changed: the 443 rule was already the IP allowlist.
 
 ### X3. Cloudflare Logpush cannot write to the archive bucket
 
@@ -137,6 +146,8 @@ Ordered by severity, then number.
 
 > BVR (Decision): Option 1. 
 
+> HARSH/RIYA (2026-12-21): Built. A separate `logpush` bucket, SSE-S3, TLS only, versioned, with the archive lifecycle (Glacier IR at 90 days, seven years), and a policy whose only allowed writer is the role named in `logpush_role_arns`. That variable is empty by default, so the bucket exists and accepts nothing until the Cloudflare role is created and its ARN supplied. Decision D17.
+
 ### X4. Port 80 is open to the world by default
 
 **Severity:** Medium  
@@ -151,6 +162,8 @@ Ordered by severity, then number.
 3. Keep it open and write it down.
 
 > BVR: @Harsh/Riya: Is this intended?
+
+> HARSH/RIYA (2026-12-21): It was not intended, it was the ACME path. Taken as option 1: `edge_allow_http` now defaults to false, the certificate is issued by DNS-01, and Cloudflare answers the HTTP to HTTPS redirect. That also settles Q3. The cost is a DNS API token to hold and rotate; the alternative kept port 80 open to the whole internet, which the table says is not there. Decision D16.
 
 ### X5. The database is RDS, not a server in the EC2 group
 
@@ -169,6 +182,56 @@ Ordered by severity, then number.
 > decision?  Also consider the relative cost: at what
 > load do you break even?
 
+> HARSH/RIYA (2026-12-21): Rationale: PITR, automated backups, patch windows, and a restore path that does not depend on a script we wrote and never ran. On a server we run, the same thing is a timer, a WAL archive, a restore script and a drill, and the review's own finding was that nobody had written the first three. Break-even, honestly: at the pilot's size the RDS premium is a small monthly number and self-hosting costs hours of attention every month, so it does not break even on price at any pilot load. It inverts only at a scale where someone is paid to run Postgres anyway, and that is the point to revisit it, not a load figure we can defend today. Two numbers we are deliberately not quoting from memory: the instance-hour difference and the storage delta. Both need the price list before anyone repeats them.
+
+> BVR: “self-hosting costs hours of attention every
+> month”--I disagree.
+>
+> I’d elaborate it as: A self-hosted Postgres costs hours
+> every month: patching, backups, restore drills,
+> major-version upgrades, disk growth and monitoring.
+>
+> - Patching and major upgrades: Postgres minor releases
+>   are infrequent, and a breaking major upgrade needs
+>   human work on RDS too. RDS only helps a little here,
+>   by taking a snapshot before the upgrade.
+> - Disk growth: At pilot volume this isn't a live
+>   concern.
+> - Monitoring: Postgres itself rarely fails. I'd still
+>   watch for failures of the host and the disk.
+> - Restore Drills: One restore into a scratch database,
+>   done once and then after any change to the dump
+>   script, is enough.
+> - Dumps: Remember the three gaps:
+>   - If the dump lands on the same disk as the database,
+>     one disk failure loses both. It needs to go
+>     off-host, for example to S3.
+>   - The dump contains minors' data, so it must be
+>     encrypted and access-controlled.
+>   - A dump gives you recovery to the last dump, not to
+>     a point in time. If the pilot can lose a day of
+>     data, that's acceptable. That should be a written
+>     decision.
+>   - A cron job that fails does so silently.  So use a
+>     `system.timerd` instead.  Timestamp the dumps,
+>     prune the least recent by logic.
+> - A full disk is the one hard failure. On EBS, a full
+>   volume stops Postgres. A single disk-usage alert
+>   avoids it, and you don't need dashboards.
+> 
+> Net position:
+>
+> Self-hosting is fine for a pilot if three things are
+> in place:
+> 1. Encrypted dumps copied off-host.
+> 2. One tested restore.
+> 3. Health checks that cover backup age and disk usage.
+>
+> With those, the gap with RDS is mostly PITR and the
+> compliance story.  We can deal with that later.
+
+> HARSH/RIYA (2026-12-22): Taken, and the line above is withdrawn: "self-hosting costs hours of attention every month" was the wrong way to put it. The breakdown is right and most of it is the same work on RDS. If the database team chooses a server we run, the infra position is sir's three conditions and nothing more: encrypted dumps copied off host, one tested restore, and health checks on backup age and disk usage. What that path gives up is PITR: recovery is to the last dump, so losing a day of data has to be a written acceptance rather than an accident. Whether the pilot runs RDS or a server we run is Keshav's and Rabeeh's call, not infra's, and this tree stays on RDS until they make it.
+
 ### X6. Backups do not go to the private storage bucket
 
 **Severity:** Medium  
@@ -185,6 +248,40 @@ Ordered by severity, then number.
 > BVR: @Harsh/Riya: With a self hosted PGSQL, this
 > would be just another systemd.timer or cronjob?
 
+> HARSH/RIYA (2026-12-21): Yes, and that is the cost. A
+> systemd timer running pg_dump gives periodic dumps
+> and nothing else: no point in time, no WAL, no
+> verification, no copy off the box. Matching the
+> seven-day PITR in D9 means a timer for the base
+> backup, continuous WAL archiving, a retention pruner,
+> a restore script that has actually been run, and an
+> alarm for when archiving stops. Four moving parts and
+> someone who notices when they break, against one
+> setting on RDS.
+
+> BVR: Right. But.
+>
+> Consider the following design. 
+>
+> 1. Keep 48 half-hourly backups (for a day). 
+> 2. Keep 49 3-hourly backups (for a week).
+> 3. Keep 31 daily backups (for a month earlier).
+> 4. Keep 52 weekly backups (for a year earlier).
+> 5. Keep 6-monthly backups otherwise.
+>
+> 1,2,3,4: Glacier IR : about 180 copies
+>
+> 5: Glacier Deep Archive : inserted once every six
+> months.
+>
+> compressed db dumps, timestamped, and pruned by least
+> recent principle.
+> 
+> “someone who notices when they break”: that’s what we
+> are defending against, as designers/architects.
+
+> HARSH/RIYA (2026-12-22): Adopted as the design, replacing the "four moving parts and someone who notices" answer above. The rotation is 48 half-hourly copies (a day), 49 three-hourly (a week), 31 daily (a month), 52 weekly (a year), and one every six months beyond that: about 180 objects in Glacier Instant Retrieval, with the six-monthly ones in Deep Archive. Compressed, timestamped dumps, pruned by least recent. A systemd timer rather than a cron job, because a cron job that fails is silent and a failed timer shows in `systemctl --failed` and in the journal. The three gaps sir names are the acceptance: off-host, meaning the archive bucket the worker role already writes; encrypted, meaning the dump is encrypted before it leaves the host as well as SSE-KMS at rest, because the bucket key does not protect the file while it sits on the instance; and an RPO equal to the dump interval. A full EBS volume stops Postgres, so one disk-usage alarm, and one alarm on backup age. The plumbing is infra's; what a restore has to actually contain is the database team's.
+
 ### X7. Cloudflare does not read the public prefix. The edge serves it.
 
 **Severity:** Medium  
@@ -200,6 +297,8 @@ Ordered by severity, then number.
 
 > BVR (Decision): Option 1.
 
+> HARSH/RIYA (2026-12-21): Accepted, and recorded twice: `infra/README.md` under Accepted risks, and `docs/decisions.md` D5 with the date. `docs/architecture.md` stays as the design intent per X10, so the amendment lives in `infra/` rather than in the design document.
+
 ### X8. The API role can read every content object
 
 **Severity:** Medium  
@@ -213,6 +312,8 @@ Ordered by severity, then number.
 2. Keep it and record the reason.
 
 > BVR: @Harsh/Riya: This needs to be investigated further.
+
+> HARSH/RIYA (2026-12-21): Investigated. `docs/architecture.md` (the gated-file row) says the API returns the S3 key and never reads the bytes, and `docs/api-internal.md` gives the API no content read: the content host asks the API whether a file may be served, then streams it itself. Nothing in the tree needs `GetObject` on content. Removed: the statement is now `ListContentKeys`, `s3:ListBucket` on the bucket only. If the API later needs an existence check, `HeadObject` needs `GetObject` on the one prefix, not on the bucket. Decision D21.
 
 ### X9. SSM access has two missing prerequisites
 
@@ -238,7 +339,10 @@ Ordered by severity, then number.
 
 > BVR:
 
+> HARSH/RIYA (2026-12-21): Built, option 1. The compute module creates a Session-type preferences document, `${name}-session-preferences`, streaming to `/aws/ssm/${name}/sessions` with a year of retention, plus the output that names it. Administrators have to pass `--document-name` or the session uses the AWS-managed default and is not logged; that is in `docs/deploy.md`. No instance permission was added, because the SSM service writes the log, not the instance, and `AmazonSSMManagedInstanceCore` already covers registration. Outbound 443 comes with X1. Not done: a customer-managed key on the log group, which would need a key policy for the SSM service. Decision D20. **Cross-reference (2026-12-22):** X9 has no addendum of its own in this log; D20 in `infra/docs/decisions.md` is the answer, and the code that implements it is `modules/compute/main.tf` (`aws_ssm_document.session_preferences` and `aws_cloudwatch_log_group.ssm_sessions`). A session started without `--document-name` is still not logged, which is a runbook step, not a Terraform one.
+
 ### X10. The diagram is out of date
+
 
 **Severity:** Low  
 **Diagram:** whole  
@@ -252,6 +356,8 @@ Ordered by severity, then number.
 
 > BVR (Decision): Leave the diagram as the design
 > intent, and record what is built, alongside.
+
+> HARSH/RIYA (2026-12-21): Recorded in `infra/README.md`, in the section named after this finding, listing the four hosts, the NAT gateway, the gateway endpoint, flow logs, two keys, the alarm topic, the queue and dead-letter queue, the two SSM documents and the two log buckets. `docs/architecture.md` is unchanged.
 
 ### X11. The CI workflow is in the wrong place
 
@@ -267,6 +373,8 @@ Ordered by severity, then number.
 
 > BVR (Decision): Option 2.
 
+> HARSH/RIYA (2026-12-21): Left where it is. Noted in `infra/README.md` so nobody expects it to run, and so it starts working unchanged if `infra/` ever becomes its own repository.
+
 ### X12. Statements in the tree's own docs are stale
 
 **Severity:** Low  
@@ -280,6 +388,8 @@ Ordered by severity, then number.
 2. Leave.
 
 > BVR: @Harsh/Riya: For you.
+
+> HARSH/RIYA (2026-12-21): Fixed in `infra/docs/review-findings.md` and `infra/README.md`: the SNS claim (the alerts module creates the topic and `alarm_actions` defaults to it, so the email subscription is the optional part), the access-log destination, the CI line, the bucket count and the decision count. The two repositories the README names are external to this one, and it now says so.
 
 ### X13. Metadata hop limit is 2 on every host
 
@@ -316,7 +426,10 @@ Ordered by severity, then number.
 
 > BVR (Decision): Option 1.
 
+> HARSH/RIYA (2026-12-21): Built. An `access-logs` bucket, SSE-S3, endpoint-only for object operations plus the log delivery service, with the archive lifecycle; the uploads, content and forum buckets log there; `archive` keeps SSE-KMS and the log-delivery statement is gone from the key policy. Decision D18. Not done: an alarm for when delivery stops.
+
 ## 3. Open questions
+
 
 Some come from the tree's own docs. Some come from `architecture.md`, which lists five of its own at the end. Where it does, the question says so.
 
@@ -325,6 +438,8 @@ Some come from the tree's own docs. Some come from `architecture.md`, which list
 `architecture.md` open question: nginx or Caddy. The tree does not choose. The user data installs nothing, so the edge runs nothing today. Needed: virtual hosts for the API, content and forum, the internal-auth subrequest for gated files, the client IP header, rate limits and cache rules.
 
 > BVR (decision): nginx
+
+> HARSH/RIYA (2026-12-21): nginx. The configuration itself is not in this tree yet, and who writes it is still open. Our answer to that is the application's repository, next to the vhosts it serves, not Terraform.
 
 > CLAUDE (2026-12-21): **Partly answered.** nginx is chosen. Still open: who writes the nginx config, and where it lives. The tree installs nothing yet. With X2 decided as IP only, the config needs no client-certificate or secret-header check. It still needs the vhosts, the gated-file subrequest, the client IP header, rate limits and cache rules listed above.
 
@@ -344,6 +459,8 @@ The frozen decision asks for a publicly trusted certificate (ACME), not only a C
 
 > CLAUDE (2026-12-21): **Still open.** It waits on X4 (port 80), which you passed to @Harsh/Riya. nginx is now chosen, so the client is a certbot or acme.sh style tool. The choice between http-01 and DNS-01 is the X4 choice.
 
+> HARSH/RIYA (2026-12-21): Settled with X4: DNS-01, so the origin never needs port 80. acme.sh or certbot with a DNS API token on the edge, and the token is the new secret to hold and rotate.
+
 ### Q4. What outbound access do the servers need?
 
 `architecture.md` open question 2, and X1. A first list from the tree and the docs:
@@ -360,6 +477,8 @@ Which of these go through the NAT, which through endpoints, and is there a desti
 
 > CLAUDE (2026-12-21): **Still open.** It waits on X1 (no decision yet). From X9: SSM needs outbound 443 only and no inbound port. Add the ACME endpoint (Q3) and Logpush-unrelated destinations to the list once X4 is decided.
 
+> HARSH/RIYA (2026-12-21): As built: SSM, Secrets Manager, SQS, CloudWatch, KMS, the identity broker, the CA and OS package updates go out on 443 through the NAT. S3 goes to the managed prefix list through the gateway endpoint, so it never touches the NAT. DNS goes to the VPC resolver only. No destination allowlist: maintaining S3, SSM and package-mirror ranges is a bigger change than the pilot justifies. Interface endpoints stay off per D7.
+
 ### Q5. Where do application and proxy logs go?
 
 `architecture.md` open question 3. The tree attaches the CloudWatch agent policy, but has no agent configuration, no application log group and no retention for application logs. Flow logs (one year, CloudWatch) and S3 access logs (archive bucket) exist. Edge logs depend on X3. The design wants logs in India for a stated period, and a 3-2-1 copy (decision 10, later).
@@ -367,6 +486,10 @@ Which of these go through the NAT, which through endpoints, and is there a desti
 > BVR:
 
 > CLAUDE (2026-12-21): **Partly answered.** Decided: Logpush gets its own logs bucket (X3, option 1), and S3 access logs get their own SSE-S3 destination bucket (X14, option 1). Unclear: are those two the same bucket? One bucket cannot serve both, since Logpush writes from outside the VPC endpoint and the access-log bucket is endpoint-only. I assume two. Still open: nginx and application log destination, the CloudWatch agent config, retention for each, and the 3-2-1 copy.
+
+> HARSH/RIYA (2026-12-21): Two buckets, as assumed: `access-logs` (SSE-S3, endpoint-only plus the log delivery service) and `logpush` (SSE-S3, Cloudflare's role only). Unchanged by us and still open: where nginx and application logs go, the CloudWatch agent configuration, retention per stream, and the 3-2-1 copy.
+
+> HARSH/RIYA (2026-12-22): Answered and built. One log group per stream, a year each: `/<name>/edge/nginx-access`, `/<name>/edge/nginx-error`, `/<name>/<role>/app` and `/<name>/<role>/cloud-init`. The CloudWatch agent configuration is written at first boot by `modules/compute/user_data.sh.tftpl`, from a map in the module, so the group names in the agent cannot drift from the groups Terraform creates. The application log is `/var/log/commons/app.log`, created at boot; a service that writes only to stdout and the journal is not collected yet, and writing that file is the one thing this design asks of the application. Still open: the 3-2-1 copy (design decision 10). Not a proxy or application stream but fixed in the same pass: RDS's own exported `postgresql` and `upgrade` groups now have a year of retention instead of never expiring.
 
 ### Q6. Where does the identity broker run?
 
@@ -379,6 +502,8 @@ The table says Keycloak, self-hosted, India region, proposed. The tree has no ho
 `container_image` is empty by default, the migration gate refuses to run without it, and the tree has no registry. The README says no deploy pipeline exists. What registry, what build, and what pulls it onto each host?
 
 > BVR:
+
+> HARSH/RIYA (2026-12-22): The registry half is built, and only that half. `modules/registry` creates one ECR repository, `${name}/app`, with immutable tags, scan on push, untagged layers expired after seven days and the last thirty tagged images kept. Every instance role can pull from it and do nothing else with it. What is still open, and is not Terraform: who builds the image and what pushes it. The tag is the commit, so `container_image` is `<repository-url>:<commit>`, and an immutable tag cannot come to mean different bytes after a deploy.
 
 ### Q8. Does the pilot accept single points of failure?
 
@@ -425,6 +550,8 @@ D13 and the README: an SSM document on the worker, run by hand. A failed gate mu
 ## 4. Suggested order _(my suggestion, not decided)_
 
 Status on 2026-12-21. Decided: X2 (3), X3 (1), X7 (1), X10, X11 (2), X14 (1), Q1, Q2. Deferred: X13. With @Harsh/Riya: X4, X5, X6, X8, X12. No remark yet: X1, X9, Q3 to Q14 except as noted above.
+
+Status on 2026-12-22. X1 is answered and built: three internal connections. X9 carries its cross-reference to D20; its answer had been sitting under the X10 heading since the 21st, and X14's under section 3, and both are back with their items. X5 and X6 now take on sir's remarks of 2026-12-21 instead of arguing with them. Q5 and the registry half of Q7 are answered and built. Still with sir: X4, X8, X12, Q3, Q4 and Q14 for an acknowledgement; X13 and Q6 to Q13 for a decision. Still with the database team: X5 and X6, whose contents are theirs and whose plumbing is now written.
 
 1. Settle X1 first, since nothing else works without outbound rules, and run a first plan.
 2. Settle X4 and Q3 together (port 80 and the certificate).

@@ -65,8 +65,15 @@ resource "aws_scheduler_schedule" "maintenance" {
     mode = "OFF"
   }
 
+  # A universal target, not the document ARN. EventBridge Scheduler invokes an
+  # API action on your behalf, and for Systems Manager that action is
+  # SendCommand: the target ARN names the API (arn:aws:scheduler:::aws-sdk:ssm:
+  # sendCommand) and the input carries the SendCommand request, DocumentName
+  # included. Pointing the target at the document ARN instead does not call
+  # SendCommand, so the hourly job never runs and nothing says so.
+  # https://docs.aws.amazon.com/scheduler/latest/UserGuide/managing-targets-universal.html
   target {
-    arn      = "arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:document/${aws_ssm_document.maintenance.name}"
+    arn      = "arn:aws:scheduler:::aws-sdk:ssm:sendCommand"
     role_arn = aws_iam_role.scheduler.arn
 
     input = jsonencode({

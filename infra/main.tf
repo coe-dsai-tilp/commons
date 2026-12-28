@@ -30,6 +30,7 @@ module "storage" {
 
   name               = local.name
   s3_vpc_endpoint_id = module.network.s3_vpc_endpoint_id
+  logpush_role_arns  = var.logpush_role_arns
   tags               = local.tags
 }
 
@@ -65,6 +66,13 @@ module "queue" {
   tags               = local.tags
 }
 
+module "registry" {
+  source = "./modules/registry"
+
+  name = local.name
+  tags = local.tags
+}
+
 module "compute" {
   source = "./modules/compute"
 
@@ -93,14 +101,22 @@ module "compute" {
   bucket_forum_id    = module.storage.bucket_forum_id
   bucket_archive_arn = module.storage.bucket_archive_arn
   kms_key_s3_arn     = module.storage.kms_key_arn
+  kms_key_rds_arn    = module.database.kms_key_arn
+  ecr_repository_arn = module.registry.repository_arn
+  ecr_repository_url = module.registry.repository_url
+
+  app_log_retention_days  = var.app_log_retention_days
+  enable_cloudwatch_agent = var.enable_cloudwatch_agent
 
   queue_arn = module.queue.queue_arn
   queue_url = module.queue.queue_url
 
-  secret_api_arn       = module.database.secret_api_arn
-  secret_worker_arn    = module.database.secret_worker_arn
-  secret_migrator_arn  = module.database.secret_migrator_arn
-  secret_forum_api_arn = module.database.secret_forum_api_arn
+  secret_api_arn          = module.database.secret_api_arn
+  secret_worker_arn       = module.database.secret_worker_arn
+  secret_migrator_arn     = module.database.secret_migrator_arn
+  secret_forum_api_arn    = module.database.secret_forum_api_arn
+  secret_forum_worker_arn = module.database.secret_forum_worker_arn
+  secret_master_arn       = module.database.secret_master_arn
 
   alarm_actions = [module.alerts.topic_arn]
   tags          = local.tags

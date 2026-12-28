@@ -93,6 +93,10 @@ what the direct path was meant to do.
 
 **Cost of being wrong:** none in correctness; a little more origin traffic.
 
+**Accepted 2026-12-21** by the design owner, as option 1 of finding X7 in
+`archive/docs/infra-audit-log.md`. The diagram in `docs/architecture.md` stays
+as the design intent, per X10.
+
 **Change it when:** the edge provider offers private origin authentication that
 is portable, or the public prefix gets enough traffic to justify a second
 origin.
@@ -163,6 +167,12 @@ instance. Final snapshot on delete. Snapshots encrypted with the RDS key.
 **These are targets, not guarantees.** Test them once with a real restore
 before anyone puts them in a policy document. `docs/deploy.md` has the drill.
 
+**If the database team moves to a self-hosted server**, this decision is not the
+backup plan any more. Sir's position on X5 and X6 (2026-12-21) is the plan then:
+encrypted dumps copied off host, one tested restore, health checks on backup age
+and disk usage, and the rotation in D10a. RPO becomes the dump interval, which is
+a written acceptance of losing up to a day, and PITR is what that path gives up.
+
 **Raise it:** 35 days is the RDS maximum. It costs storage, not a new resource.
 
 ---
@@ -184,6 +194,34 @@ has to be decided before the first object is written.
 
 ---
 
+## D10a. The dump rotation, if the database is self-hosted
+
+**Source:** sir's remark on X6, 2026-12-21, adopted 2026-12-22. This is the
+design for the case D1 does not cover: a PostgreSQL server we run.
+
+| Tier | Kept | Copies |
+|---|---|---|
+| half-hourly | one day | 48 |
+| three-hourly | one week | 49 |
+| daily | one month earlier | 31 |
+| weekly | one year earlier | 52 |
+| six-monthly | beyond that | one per six months |
+
+About 180 objects in Glacier Instant Retrieval, and the six-monthly copies in
+Glacier Deep Archive. Compressed, timestamped dumps, pruned by least recent.
+
+**Three conditions, not options:** the dump leaves the host (the archive
+bucket), it is encrypted before it does (SSE-KMS covers the bucket, not the
+file on the instance), and a health check covers backup age and disk usage.
+
+**A systemd timer, not a cron job.** A cron job that fails does so silently. A
+failed timer is in `systemctl --failed` and the journal.
+
+**Not built.** Nothing in this tree takes a dump yet. The rotation above is what
+the work implements if the database team chooses a server we run.
+
+---
+
 ## D11. Every bucket is SSE-KMS with one key
 
 **Default:** one customer-managed key for all four buckets, one for RDS.
@@ -194,6 +232,11 @@ write. Bucket-key encryption is on, which keeps the KMS request cost flat.
 
 **Not done:** a key per bucket or per data class. Worth it if the audit archive
 must be readable by a different set of people than course content.
+
+**Exception: the two log buckets are SSE-S3, not SSE-KMS.** S3 server access
+logs require an SSE-S3 destination (X14) and Cloudflare Logpush cannot use a key
+in this account (X3). The key policy therefore no longer carries a
+log-delivery statement.
 
 ---
 
@@ -264,3 +307,182 @@ None of them are Terraform in this shape:
 - **Readiness** is an endpoint the application serves.
 
 Listed here so nobody reads "infrastructure done" as "these are done".
+
+---
+
+## D16. Port 80 is closed; the certificate is issued by DNS-01
+
+**Was:** `edge_allow_http = true`, with port 80 open to `0.0.0.0/0` for ACME
+http-01. The design's allowed-connections table lists 443 only (finding X4).
+
+**Now:** `edge_allow_http = false`. The certificate is issued by DNS-01, so the
+CA never needs to reach the origin on port 80, and Cloudflare answers the HTTP
+to HTTPS redirect at the edge. Q3 and X4 are the same decision and this settles
+both.
+
+**Cost of being wrong:** DNS-01 needs an API token for the DNS zone on the host
+or in a job, which is one more secret to hold and rotate. http-01 needs no
+secret but needs port 80 open to the whole internet, which is the hole the
+design says is not there.
+
+**Reversing it:** set `edge_allow_http = true` and use http-01. That opens 80 to
+everyone, not only to Cloudflare's ranges.
+
+---
+
+## D17. Cloudflare Logpush writes to its own bucket
+
+**Was:** Logpush was expected to write edge logs into `archive`, whose policy
+refuses object writes from anywhere except the S3 VPC endpoint. Logpush writes
+from Cloudflare's network, so it could not (finding X3, option 1).
+
+**Now:** a `logpush` bucket, SSE-S3, private, TLS only, versioned, with the
+archive's lifecycle (Glacier Instant Retrieval at 90 days, expiry at seven
+years). Its policy admits exactly one writer: the IAM role Cloudflare assumes,
+supplied as `logpush_role_arns`. Empty by default, which means the bucket takes
+no writes until someone creates that role in Cloudflare's Logpush setup for this
+bucket and pastes its ARN in.
+
+**Why not an exception on `archive`:** one bucket with two writers and two
+policies is how a bucket ends up accepting writes from the wrong service. Two
+buckets, two purposes, two policies.
+
+---
+
+## D18. S3 server access logs get their own SSE-S3 bucket
+
+**Was:** the `uploads`, `content` and `forum` buckets logged server access into
+`archive`, which is SSE-KMS. AWS documents that the destination bucket for
+server access logs must default to SSE-S3; with SSE-KMS, delivery can fail or
+arrive encrypted with a key the service cannot use (finding X14, option 1).
+
+**Now:** an `access-logs` bucket, SSE-S3, private, TLS only, object access
+refused outside the VPC endpoint except for the log delivery service, with the
+archive's lifecycle. All three buckets log there. `archive` keeps SSE-KMS and
+keeps the log-delivery exception out of the key policy, because nothing writes
+logs to it any more.
+
+**Not done:** alarms on the log buckets' size or on delivery stopping. Nothing
+tells us today if access logging quietly stops.
+
+---
+
+## D19. Egress is explicit per security group
+
+**Was:** no security group had an egress rule at all. A security group the AWS
+provider creates has no default allow-all egress, so no instance could open a
+connection: not to the API, the database, SSM, S3 or Secrets Manager (finding
+X1, the blocking one).
+
+**Now:** per group, and nothing else: the edge to the API on 8080 and the forum
+on 8081; api, worker and forum to the database group on 5432; 443 to the S3
+managed prefix list; 443 to the internet through the NAT for SSM, Secrets
+Manager, SQS, CloudWatch, KMS, the identity broker, the CA and package updates;
+DNS to the VPC resolver.
+
+**Status: implemented, not yet approved.** X1 had no decision line in the audit
+log. This is its recommended option, the one that keeps the design's "anything
+not listed is denied" rule; the alternative is allow-all egress on each group,
+which gives that rule up.
+
+**The three internal connections are open (2026-12-22).** Sir answered X1 on
+2026-12-21: the two connections recorded here as not opened do need opening.
+`docs/architecture.md` still does not draw them, so they are recorded here:
+
+| From | To | Port | Why |
+|---|---|---|---|
+| forum | api | 8080 | `docs/api-internal.md` section 1: permissions, run scope, user lookup, notices |
+| api | forum | 8081 | section 5: the staff note when a Run is rejected |
+| worker | forum | 8081 | section 5: the erasure, which runs on the worker with the `user.erasure` job |
+
+Each is a rule on both sides, egress on the caller and ingress on the callee.
+The API now accepts 8080 from two groups, the edge and the forum, and the forum
+accepts 8081 from two, the edge and the API, plus the worker. Nothing else was
+widened.
+
+---
+
+## D20. Every SSM session is logged to CloudWatch
+
+**Was:** the compute module's own comment said the session is audited, and
+nothing configured the audit. Session Manager records commands only when a
+preferences document names a destination (finding X9, option 1).
+
+**Now:** an `aws_ssm_document` of type Session, `${name}-session-preferences`,
+streaming to the log group `/aws/ssm/${name}/sessions`, kept a year like the
+flow logs. Administrators start sessions with
+`--document-name <name>-session-preferences`; without it the AWS-managed
+default is used and nothing is logged.
+
+**No instance permission was added:** the SSM service writes the log, not the
+instance. The instance role already has `AmazonSSMManagedInstanceCore`.
+
+**Not done:** the log group is not encrypted with a customer-managed key, which
+would need a key policy for the SSM service. CloudWatch's own encryption covers
+it at rest.
+
+---
+
+## D21. The API lists content keys and cannot read content
+
+**Was:** the API role's content statement granted `s3:GetObject` on the whole
+`content` bucket, contradicting the comment beside it and the design line that
+the API returns the S3 key and never reads the bytes (finding X8).
+
+**Now:** `s3:ListBucket` on the bucket only. Checked against
+`docs/architecture.md` (the gated-file row) and `docs/api-internal.md`, which
+gives the API no content read: the edge asks the API whether a file may be
+served and streams it itself.
+
+**If the API turns out to need an existence check:** a `HeadObject` needs
+`s3:GetObject`, so grant it on the one prefix the check uses, not on the bucket.
+
+---
+
+## D22. Application and proxy logs go to CloudWatch, one group per stream
+
+**Was:** the CloudWatch agent policy was attached to every role and no agent
+configuration existed, so nginx, application and cloud-init logs never left the
+host. Q5 in `archive/docs/infra-audit-log.md`.
+
+**Now:** `modules/compute` creates the log groups and writes the agent
+configuration at first boot. A year of retention each, per stream, so one noisy
+stream cannot shorten another's retention:
+
+| Group | Written by |
+|---|---|
+| `/<name>/edge/nginx-access` | nginx, edge only |
+| `/<name>/edge/nginx-error` | nginx, edge only |
+| `/<name>/<role>/app` | the service, on all four hosts |
+| `/<name>/<role>/cloud-init` | cloud-init, on all four hosts |
+
+**The application's half of the contract:** it writes `/var/log/commons/app.log`,
+created at boot. A service that logs only to stdout and the journal is not
+collected yet.
+
+**The agent failing must not fail the boot.** The install and the start are both
+guarded: a host whose agent did not start keeps its logs on disk and stays
+reachable over SSM.
+
+**Not done:** the 3-2-1 copy (design decision 10), and rotation of the files
+themselves. `cloud-init-output.log` is the one that grows fastest.
+
+---
+
+## D23. The image lives in one ECR repository
+
+**Was:** `container_image` was a free string and no registry existed, so the
+gate refused to run and nothing said where an image should come from. Q7.
+
+**Now:** `modules/registry` creates `${name}/app`: private, immutable tags, scan
+on push, untagged layers expired after seven days, the last thirty tagged images
+kept. Every instance role can pull from it and do nothing else there.
+
+**Why immutable tags:** a tag that can be moved means a redeploy can ship
+different bytes under the name that was tested. The tag is the commit, so
+`container_image` is `<repository-url>:<commit>`.
+
+**Not done, and not Terraform:** the build and the push. That is the
+application repository's pipeline, and until it exists the image is built and
+pushed by hand. A deploy pipeline that replaces the running image is also still
+missing; the gate is an SSM document somebody runs.

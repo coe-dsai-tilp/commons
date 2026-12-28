@@ -19,7 +19,9 @@ resource "aws_kms_alias" "rds" {
 }
 
 resource "aws_db_parameter_group" "this" {
-  name        = "${var.name}-pg16"
+  # name_prefix, not name: create_before_destroy replaces this group on any
+  # change, and a fixed name would collide with the group still being destroyed.
+  name_prefix = "${var.name}-pg16-"
   family      = "postgres16"
   description = "${var.name} PostgreSQL 16 parameters"
 
@@ -67,6 +69,24 @@ resource "aws_db_parameter_group" "this" {
   lifecycle {
     create_before_destroy = true
   }
+}
+
+# RDS creates these two log groups itself when they do not exist, and the ones
+# it creates have no retention: postgresql and upgrade logs accumulate forever,
+# which is a slow bill and an unusable log group by month three. Creating them
+# first, with the retention below, is the only way to own that setting.
+resource "aws_cloudwatch_log_group" "postgres" {
+  name              = "/aws/rds/instance/${var.name}-db/postgresql"
+  retention_in_days = var.log_retention_days
+
+  tags = merge(var.tags, { Purpose = "rds-postgresql-logs" })
+}
+
+resource "aws_cloudwatch_log_group" "upgrade" {
+  name              = "/aws/rds/instance/${var.name}-db/upgrade"
+  retention_in_days = var.log_retention_days
+
+  tags = merge(var.tags, { Purpose = "rds-upgrade-logs" })
 }
 
 data "aws_iam_policy_document" "monitoring_assume" {
@@ -141,6 +161,14 @@ resource "aws_db_instance" "this" {
 
   enabled_cloudwatch_logs_exports = ["postgresql", "upgrade"]
   parameter_group_name            = aws_db_parameter_group.this.name
+
+  # The groups have to exist before the instance, or RDS makes its own with no
+  # retention and Terraform then adopts a group it cannot change the retention
+  # of without a conflict.
+  depends_on = [
+    aws_cloudwatch_log_group.postgres,
+    aws_cloudwatch_log_group.upgrade,
+  ]
 
   tags = var.tags
 
