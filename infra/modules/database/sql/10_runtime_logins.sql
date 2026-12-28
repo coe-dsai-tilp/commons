@@ -32,10 +32,19 @@ SELECT 'CREATE ROLE forum_api LOGIN'
 SELECT 'CREATE ROLE forum_worker_login LOGIN'
  WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'forum_worker_login')\gexec
 
-ALTER ROLE commons_api          WITH LOGIN PASSWORD :'api_password';
-ALTER ROLE commons_worker_login WITH LOGIN PASSWORD :'worker_password';
-ALTER ROLE forum_api            WITH LOGIN PASSWORD :'forum_api_password';
-ALTER ROLE forum_worker_login   WITH LOGIN PASSWORD :'forum_worker_password';
+-- A password is only set when the environment supplies one. Each stage of the
+-- gate owns one database, so the core stage has no forum password to give and
+-- the forum stage has no core one. Setting an unconditional ALTER here meant a
+-- core-only run wrote a placeholder into the forum's logins, and a placeholder
+-- written in a file that is in the repository is a published password.
+SELECT format('ALTER ROLE commons_api WITH LOGIN PASSWORD %L', :'api_password')
+ WHERE :'api_password' <> ''\gexec
+SELECT format('ALTER ROLE commons_worker_login WITH LOGIN PASSWORD %L', :'worker_password')
+ WHERE :'worker_password' <> ''\gexec
+SELECT format('ALTER ROLE forum_api WITH LOGIN PASSWORD %L', :'forum_api_password')
+ WHERE :'forum_api_password' <> ''\gexec
+SELECT format('ALTER ROLE forum_worker_login WITH LOGIN PASSWORD %L', :'forum_worker_password')
+ WHERE :'forum_worker_password' <> ''\gexec
 
 -- Membership. Re-running is harmless.
 GRANT commons_app    TO commons_api;

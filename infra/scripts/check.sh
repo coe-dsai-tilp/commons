@@ -17,7 +17,7 @@ echo "== terraform validate"
 terraform validate
 
 echo "== module validate"
-for m in alerts network storage database queue compute maintenance; do
+for m in alerts network storage database queue registry compute maintenance; do
   printf '   %-12s ' "$m"
   ( cd "modules/$m" && terraform init -backend=false -input=false >/dev/null 2>&1 && terraform validate -no-color >/dev/null && echo ok )
 done

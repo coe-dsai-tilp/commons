@@ -100,13 +100,24 @@ each host needs when it starts:
 
 | Host | Reads | Listens on |
 |---|---|---|
-| edge | nothing from Secrets Manager | 443, 80 (ACME) |
+| edge | nothing from Secrets Manager | 443, from Cloudflare's ranges only. Port 80 is closed: the certificate is issued by DNS-01 (decision D16) |
 | api | `${name}/db/api` | 8080, from the edge only |
 | worker | `${name}/db/worker` | nothing |
 | forum | `${name}/db/forum_api` | 8081, from the edge only |
 
 The non-secret configuration each host needs is already written to
 `/etc/commons/platform.env` by the instance's user data.
+
+Administration is SSM, and every session is logged to CloudWatch only when it
+names the preferences document:
+
+```sh
+aws ssm start-session --target <instance-id> \
+  --document-name $(terraform output -raw session_preferences_document)
+```
+
+Without `--document-name` the AWS-managed default is used and nothing is
+recorded (decision D20).
 
 ## 7. Scheduled maintenance
 
@@ -173,6 +184,6 @@ terraform output
   security groups.
 - `db_credentials_secret_arns`: one per login. Read the JSON; do not copy the
   password anywhere.
-- `bucket_names`: four buckets, all private.
+- `bucket_names`: six buckets, all private.
 - `edge_public_ip`: point the edge provider's DNS at this address.
 - `instance_ids`: for SSM. There is no SSH.
