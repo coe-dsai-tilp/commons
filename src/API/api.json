@@ -5258,7 +5258,7 @@
       "post": {
         "operationId": "restoreRun",
         "summary": "Restore a suspended Run",
-        "description": "Return to `meta.suspended_from`. If that was `scheduled`, `enrolling` or `running` and the dates now imply a later status, the Run goes to that one instead (assumed). `submitted` and `archived` return as they were. A Job `run.rebuild_public` rebuilds the public copy if the access settings call for it. `run.restore` is held by `org_admin`, and by `platform_admin` as proposed in section 7 point 22, not yet confirmed (assumed). With a reason. Audited, no `If-Match`; a wrong state gets `409 invalid-transition`. Returns `200` with the Run and its `job`; the `job` member rests on section 7 point 17, not yet confirmed (assumed).\n\n**Permission:** `run.restore`.",
+        "description": "Return to `meta.suspended_from`. If that was `scheduled`, `enrolling`, `running` or `closed`, the Run goes to the status the dates imply now, also backward (assumed). `submitted` and `archived` return as they were. A Job `run.rebuild_public` rebuilds the public copy if the access settings call for it. `run.restore` is held by `org_admin`, and by `platform_admin` as proposed in section 7 point 22, not yet confirmed (assumed). With a reason. Audited, no `If-Match`; a wrong state gets `409 invalid-transition`. Returns `200` with the Run and its `job`; the `job` member rests on section 7 point 17, not yet confirmed (assumed).\n\n**Permission:** `run.restore`.",
         "tags": [
           "Runs"
         ],
