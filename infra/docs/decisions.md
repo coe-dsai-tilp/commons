@@ -486,3 +486,59 @@ different bytes under the name that was tested. The tag is the commit, so
 application repository's pipeline, and until it exists the image is built and
 pushed by hand. A deploy pipeline that replaces the running image is also still
 missing; the gate is an SSM document somebody runs.
+
+---
+
+## D24. The forum is provisioned with its worker, its own callback credential, and a gate that checks it
+
+**Was:** the forum host's role could read `forum_api` only, although the forum
+worker runs on that host and reads `forum_worker`. `platform.env` carried no
+forum settings at all: no URL for Core to call, no address for the forum to
+listen on, no attachment store. The gate's forum stage created the forum logins
+and then verified nothing, so a broken forum login passed the gate. And the gate
+applied the forum migrations from the copy in this repository, which stops at
+2026-12-16 while pgdb's real migrations continue from a 2026-12-27 baseline.
+
+**Now:**
+
+- **The forum host's role reads both forum secrets.** One instance runs the
+  forum API (`forum_api`, port 8081) and the forum worker (`forum_worker`, no
+  listener, erasure pool from the same login).
+- **The callback token is its own credential, created by Terraform.** Core
+  presents it on `POST /internal/notes` and the forum checks it. The forum's
+  separate `FORUM_SERVICE_TOKEN` is what the forum presents to Core; one
+  credential per calling service is `docs/api-internal.md` section 2. The forum
+  falls back to the service token for inbound callbacks when this one is unset,
+  with a warning, which is why the two are not the same value here.
+- **`FORUM_URL` is the forum instance's private address, port 8081.**
+  `platform.env` also sets `FORUM_ADDR=:8081` on the forum host, because the
+  application's default is 8090 and a forum listening there answers nobody.
+  There is no internal DNS name in this tree, so the address is the instance's
+  private IP: replacing the forum host rewrites the API host's user data in
+  place, and the new value takes effect at that host's next boot, not on the
+  replacement. The API's user data is a local of its own for this reason: one
+  map holding every host's user data would make each instance depend on the
+  other and Terraform would refuse the cycle.
+- **`APP_ENV=production` on every host.** The application refuses `DEV_AUTH`
+  only in production, so a staging value accepts an unsigned dev token.
+  Production also makes `CONTENT_TOKEN_SECRET` and `CURSOR_SECRET` mandatory,
+  which `docs/deploy.md` section 6 lists as deploy-supplied.
+- **The forum's attachment settings are written, its credential pair is not.**
+  The service reads all five `FORUM_S3_*` settings together and refuses a
+  partial set. The endpoint, bucket and region are configuration and are in
+  `platform.env`; the access key pair is a credential and comes from the secret
+  store at start, like a database login. A host without the pair does not start,
+  which is the loud failure rather than a forum that silently keeps no
+  attachments.
+- **The gate verifies the forum roles.** `20_verify.sql` checks both groups,
+  both logins, the memberships, that no login sits inside another service's
+  group, and that no runtime role is a superuser; the forum stage now runs it.
+- **The forum migrations come from pgdb.** The gate's default path is
+  `/app/pgdb/src/forum/migrations`. The copy in this repository is left in place
+  for reference and is not what the gate applies.
+
+**Not done:** `FORUM_SERVICE_TOKEN` and `SERVICE_TOKENS`, `CORE_URL` on the
+forum host, and the `CONTENT_TOKEN_SECRET`/`CURSOR_SECRET` pair are listed in
+`docs/deploy.md` section 6 rather than created here; and the deploy step that
+starts a service is still outside this tree.
+

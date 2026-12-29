@@ -10,7 +10,7 @@ This tree has been applied once: a pilot stack on a test account on 2026-12-23,
 destroyed afterwards. The defects that run found are fixed in the commits after
 it, so what is here now is reviewed and validated but has not itself been
 applied. There is no state file in the repository and no account id baked in.
-`terraform validate` passes on the root and on all eight modules; see Checks at
+`terraform validate` passes on the root and on all nine modules; see Checks at
 the bottom.
 
 This is release 0.1.0. What it adds, and why it is not 1.0.0, is in
@@ -28,7 +28,7 @@ traps, is `HANDOVER.md` beside this file.
 | Compute | Edge (nginx, public subnet, Elastic IP), API, worker, forum. No key pair, no SSH, SSM only, and every SSM session logged to CloudWatch. The CloudWatch agent is configured at first boot and ships nginx, application and cloud-init logs to a log group per stream, a year each. IMDSv2 required, encrypted root volumes |
 | Registry | One ECR repository for the application image: immutable tags, scan on push, untagged layers expired after 7 days, the last 30 tagged images kept. Every instance role can pull from it and nothing else |
 | IAM | One role and one instance profile per service, least privilege: the edge can only read content, the API can only write uploads and list content keys, the worker can read uploads and write content |
-| Secrets | One Secrets Manager secret per database login, plus the RDS-managed master secret. Nothing is committed and nothing appears in state in clear text except the generated passwords, which is why state is a secret |
+| Secrets | One Secrets Manager secret per database login, plus the RDS-managed master secret, plus one platform token: the forum callback credential Core presents and the forum checks. Nothing is committed and nothing appears in state in clear text except the generated passwords, which is why state is a secret |
 | Jobs | Two SSM documents: the migration gate, and the hourly maintenance task. One EventBridge schedule invokes maintenance |
 
 ## Layout
@@ -45,6 +45,7 @@ traps, is `HANDOVER.md` beside this file.
 │   ├── database/            RDS, parameter group, secrets, bootstrap SQL, alarms
 │   ├── queue/               SQS and its dead-letter queue
 │   ├── registry/            the ECR repository the image is pushed to
+│   ├── platform/            the internal call credentials the services present to each other
 │   ├── compute/             IAM, instances, Elastic IP, SSM session logging
 │   └── maintenance/         SSM documents and the hourly schedule
 ├── docs/
@@ -213,7 +214,7 @@ Last run 2026-12-26, on Terraform 1.17.3 and AWS provider 6.75.0:
 - `terraform fmt -check -recursive`: clean
 - `terraform init -backend=false`: providers resolved, no AWS call
 - `terraform validate`: valid
-- module validate for all eight modules: valid
+- module validate for all nine modules: valid
 
 `tflint` was not installed on the machine that ran those checks. The last
 recorded run is 2026-12-22, with the bundled ruleset, zero issues.

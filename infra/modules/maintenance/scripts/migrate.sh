@@ -13,7 +13,7 @@
 #                         of the ones this stage owns
 #   3. dbmate up          applies the migrations as commons_migrator
 #   4. platform admin     creates the first admin, only if none exists
-#   5. verify             fails the gate if any role is wrong
+#   5. verify             fails the gate if any role is wrong, in either stage
 #
 # Nothing here rolls a schema back. Fix forward: the down blocks are for
 # development.
@@ -175,6 +175,13 @@ forum_gate() {
 
   log "forum: dbmate up"
   dbmate_up "$migrator_url" "$FORUM_MIGRATIONS"
+
+  # The forum stage used to end at dbmate, so a forum login that was missing,
+  # could not log in, or sat outside its group passed the gate and failed on the
+  # forum host instead. The roles are cluster-wide on the one instance, so the
+  # same file checks this database as the core one.
+  log "forum: verify"
+  run_sql_file "$migrator_url" "$PARAM_PREFIX/20_verify.sql"
 }
 
 case "$STAGE" in

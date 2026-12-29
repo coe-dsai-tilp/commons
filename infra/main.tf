@@ -73,6 +73,13 @@ module "registry" {
   tags = local.tags
 }
 
+module "platform" {
+  source = "./modules/platform"
+
+  name = local.name
+  tags = local.tags
+}
+
 module "compute" {
   source = "./modules/compute"
 
@@ -117,6 +124,8 @@ module "compute" {
   secret_forum_api_arn    = module.database.secret_forum_api_arn
   secret_forum_worker_arn = module.database.secret_forum_worker_arn
   secret_master_arn       = module.database.secret_master_arn
+
+  forum_callback_token_secret = module.platform.forum_callback_token_name
 
   alarm_actions = [module.alerts.topic_arn]
   tags          = local.tags

@@ -96,3 +96,8 @@ output "image_repository_url" {
   description = "ECR repository the application image is pushed to and pulled from. Push with docker push <url>:<commit>, then set container_image to the same string."
   value       = module.registry.repository_url
 }
+
+output "forum_callback_token_secret" {
+  description = "Secret holding FORUM_CALLBACK_TOKEN, as {\"token\": ...}. The API host presents it on POST /internal/notes and the forum host checks it. Read the JSON; do not copy the token into a file."
+  value       = module.platform.forum_callback_token_name
+}

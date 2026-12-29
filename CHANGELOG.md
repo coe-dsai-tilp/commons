@@ -8,6 +8,21 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 versions are [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The
 version belongs to `infra/` alone; the repository as a whole does not share one.
 
+## [Unreleased]
+
+### Added
+
+**Forum provisioning.** The forum host's role now reads `forum_worker` as well
+as `forum_api`, because the forum worker runs there. A new `modules/platform`
+creates the forum callback token as its own credential, and `platform.env` now
+carries `APP_ENV=production`, `FORUM_URL`, `FORUM_ADDR`, the callback-token
+secret name and the forum's S3 settings. The migration gate's forum stage ends
+with `20_verify.sql`, which now checks the four forum roles and that no service
+login sits inside another service's group, and its forum migrations come from
+pgdb's `src/forum/migrations` rather than the stale copy in this repository.
+`docs/deploy.md` records what the forum worker reads and which settings the
+deploy still supplies. Decision D24.
+
 ## [0.1.0] - 2026-12-26
 
 First release of the infrastructure tree. It is a **minor** release and not

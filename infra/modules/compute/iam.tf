@@ -331,11 +331,16 @@ data "aws_iam_policy_document" "forum" {
     resources = [var.bucket_forum_arn]
   }
 
+  # Both forum logins, not only the API one. The forum worker runs on this host
+  # too, so the forum API process reads forum_api and the forum worker process
+  # reads forum_worker, and the erasure pool takes the same worker login. With
+  # only the API secret the worker starts and the erasure job fails at run time,
+  # which is the failure this grant removes.
   statement {
-    sid       = "ReadOwnSecret"
+    sid       = "ReadOwnSecrets"
     effect    = "Allow"
     actions   = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
-    resources = [var.secret_forum_api_arn]
+    resources = [var.secret_forum_api_arn, var.secret_forum_worker_arn]
   }
 
   statement {

@@ -9,8 +9,14 @@ Terraform.
 - AWS credentials for an account with permission to create everything in the
   tree. Not the root user.
 - `aws` CLI v2, for the SSM calls.
-- A container image for the application, carrying `dbmate`, `src/migrations/`,
-  `src/forum/migrations/` and `src/bootstrap/`.
+- A container image for the application, carrying `dbmate`, Core's migrations,
+  `src/bootstrap/`, and the forum's migrations. The forum migrations are
+  `coe-dsai-tilp/pgdb`'s `src/forum/migrations/`, not the copy under
+  `src/forum/migrations/` in this repository: that copy stops at 2026-12-16 and
+  pgdb's continues from a 2026-12-27 baseline, so the stale one builds a schema
+  the forum service does not match. The gate's default path is
+  `/app/pgdb/src/forum/migrations`; override `ForumMigrationsDir` if the image
+  keeps them elsewhere.
 
 ## 1. State
 
@@ -84,6 +90,12 @@ aws ssm list-command-invocations --command-id <id> --details \
 `Stage=all` runs the core gate and then the forum gate. Use `core` or `forum`
 to run one.
 
+Both stages end with the same `20_verify.sql`. Roles are cluster-wide on the one
+instance, so the file checks the four Core roles and the four forum roles
+whichever database it is run against, and a forum login that is missing, cannot
+log in, or sits outside its group now fails the gate instead of passing it and
+failing on the forum host.
+
 **If the gate fails:** the new version must not be deployed. The database is
 either untouched or half-way through an idempotent stage, so run it again after
 fixing the cause. Do not roll a schema back; fix forward, which is the rule in
@@ -101,12 +113,35 @@ each host needs when it starts:
 | Host | Reads | Listens on |
 |---|---|---|
 | edge | nothing from Secrets Manager | 443, from Cloudflare's ranges only. Port 80 is closed: the certificate is issued by DNS-01 (decision D16) |
-| api | `${name}/db/api` | 8080, from the edge only |
+| api | `${name}/db/api`, `${name}/forum/callback-token` | 8080, from the edge and the forum |
 | worker | `${name}/db/worker` | nothing |
-| forum | `${name}/db/forum_api` | 8081, from the edge only |
+| forum | `${name}/db/forum_api`, `${name}/db/forum_worker`, `${name}/forum/callback-token` | 8081, from the edge and the API |
+
+The forum host runs two processes. The forum API (`cmd/forum` in the api
+repository) listens on 8081 and reads `forum_api`. The forum worker
+(`cmd/forum-worker`) listens on nothing, reads `forum_worker`, and takes its
+erasure pool from that same login. That is why the forum host's role can read
+both secrets and not only the API one.
 
 The non-secret configuration each host needs is already written to
-`/etc/commons/platform.env` by the instance's user data.
+`/etc/commons/platform.env` by the instance's user data: the role, the region,
+the buckets it may use, `APP_ENV=production`, and for the API and forum hosts
+`FORUM_URL` and the name of the callback-token secret. Production is not
+cosmetic: the application refuses `DEV_AUTH` only when `APP_ENV` is production,
+so a staging value accepts an unsigned dev token.
+
+### Settings this tree does not create
+
+`platform.env` carries configuration, not credentials. These settings are
+needed, and the deploy supplies them at start:
+
+| Setting | Host | Why |
+|---|---|---|
+| `FORUM_S3_ACCESS_KEY`, `FORUM_S3_SECRET_KEY` | forum | The attachment store. `platform.env` sets the endpoint, bucket and region; the application reads all five together and refuses a partial set, so a forum host without the credential pair does not start. To run without attachments, remove the three `FORUM_S3_*` lines from `platform.env` |
+| `FORUM_SERVICE_TOKEN` | forum | The forum's own credential for its calls to Core (`docs/api-internal.md` section 1). A separate credential from the callback token |
+| `SERVICE_TOKENS` | api | Core's allow-list of those credentials, as `name=token` pairs. Unset, every internal call is refused |
+| `CORE_URL` | forum | Where the forum calls Core. Not in `platform.env`: the forum's user data would then need the API instance's address while the API's needs the forum's, and Terraform refuses that dependency cycle (decision D24) |
+| `CONTENT_TOKEN_SECRET`, `CURSOR_SECRET` | api, edge, forum | Required once `APP_ENV=production`. `CURSOR_SECRET` must be at least 32 characters |
 
 Administration is SSM, and every session is logged to CloudWatch only when it
 names the preferences document:

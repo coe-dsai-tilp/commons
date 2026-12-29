@@ -92,64 +92,92 @@ locals {
     })
   }
 
-  user_data = {
-    edge = templatefile("${path.module}/user_data.sh.tftpl", {
-      role                 = "edge"
-      region               = var.region
-      queue_url            = ""
-      bucket_uploads       = ""
-      bucket_content       = var.bucket_content_id
-      bucket_forum         = ""
-      bucket_archive       = ""
-      ecr_registry         = local.ecr_registry
-      enable_agent         = var.enable_cloudwatch_agent
-      cloudwatch_config    = local.cloudwatch_config["edge"]
-      log_group_app        = local.log_group_names["edge/app"]
-      log_group_cloud_init = local.log_group_names["edge/cloud-init"]
-    })
-    api = templatefile("${path.module}/user_data.sh.tftpl", {
-      role                 = "api"
-      region               = var.region
-      queue_url            = ""
-      bucket_uploads       = var.bucket_uploads_id
-      bucket_content       = var.bucket_content_id
-      bucket_forum         = ""
-      bucket_archive       = ""
-      ecr_registry         = local.ecr_registry
-      enable_agent         = var.enable_cloudwatch_agent
-      cloudwatch_config    = local.cloudwatch_config["api"]
-      log_group_app        = local.log_group_names["api/app"]
-      log_group_cloud_init = local.log_group_names["api/cloud-init"]
-    })
-    worker = templatefile("${path.module}/user_data.sh.tftpl", {
-      role                 = "worker"
-      region               = var.region
-      queue_url            = var.queue_url
-      bucket_uploads       = var.bucket_uploads_id
-      bucket_content       = var.bucket_content_id
-      bucket_forum         = var.bucket_forum_id
-      bucket_archive       = ""
-      ecr_registry         = local.ecr_registry
-      enable_agent         = var.enable_cloudwatch_agent
-      cloudwatch_config    = local.cloudwatch_config["worker"]
-      log_group_app        = local.log_group_names["worker/app"]
-      log_group_cloud_init = local.log_group_names["worker/cloud-init"]
-    })
-    forum = templatefile("${path.module}/user_data.sh.tftpl", {
-      role                 = "forum"
-      region               = var.region
-      queue_url            = ""
-      bucket_uploads       = ""
-      bucket_content       = ""
-      bucket_forum         = var.bucket_forum_id
-      bucket_archive       = ""
-      ecr_registry         = local.ecr_registry
-      enable_agent         = var.enable_cloudwatch_agent
-      cloudwatch_config    = local.cloudwatch_config["forum"]
-      log_group_app        = local.log_group_names["forum/app"]
-      log_group_cloud_init = local.log_group_names["forum/cloud-init"]
-    })
+  # Every host's first-boot values, before the per-host ones. A host that does
+  # not run a process gets an empty value for its settings, which keeps the
+  # template free of conditionals: platform.env carries the whole set everywhere
+  # and each service reads what it needs.
+  user_data_defaults = {
+    region                      = var.region
+    ecr_registry                = local.ecr_registry
+    enable_agent                = var.enable_cloudwatch_agent
+    app_env                     = "production"
+    forum_url                   = ""
+    forum_addr                  = ""
+    forum_callback_token_secret = ""
+    forum_s3_endpoint           = ""
+    forum_s3_bucket             = ""
+    forum_s3_region             = ""
   }
+
+  # Where Core reaches the forum. This tree gives the forum host no DNS name:
+  # the edge proxies to it by address, and so does the API, and the address is
+  # the instance's private IP. The port is the one the security groups open,
+  # 8081, and the forum's own platform.env sets FORUM_ADDR to the same port,
+  # because the application's default is 8090 and a forum listening there
+  # answers nobody.
+  #
+  # The API's user data therefore reads the forum instance, so it is a local of
+  # its own and not an entry in one map: a single map holding every host's user
+  # data would make the forum instance depend on the API instance and the API
+  # instance on the forum instance, which Terraform refuses as a cycle.
+  # Replacing the forum host rewrites the API's user data in place; it does not
+  # replace the API host, and the new value is written at that host's next boot.
+  forum_url = var.enable_forum ? "http://${aws_instance.forum[0].private_ip}:8081" : ""
+
+  user_data_edge = templatefile("${path.module}/user_data.sh.tftpl", merge(local.user_data_defaults, {
+    role                 = "edge"
+    queue_url            = ""
+    bucket_uploads       = ""
+    bucket_content       = var.bucket_content_id
+    bucket_forum         = ""
+    bucket_archive       = ""
+    cloudwatch_config    = local.cloudwatch_config["edge"]
+    log_group_app        = local.log_group_names["edge/app"]
+    log_group_cloud_init = local.log_group_names["edge/cloud-init"]
+  }))
+
+  user_data_api = templatefile("${path.module}/user_data.sh.tftpl", merge(local.user_data_defaults, {
+    role                        = "api"
+    queue_url                   = ""
+    bucket_uploads              = var.bucket_uploads_id
+    bucket_content              = var.bucket_content_id
+    bucket_forum                = ""
+    bucket_archive              = ""
+    cloudwatch_config           = local.cloudwatch_config["api"]
+    log_group_app               = local.log_group_names["api/app"]
+    log_group_cloud_init        = local.log_group_names["api/cloud-init"]
+    forum_url                   = local.forum_url
+    forum_callback_token_secret = var.forum_callback_token_secret
+  }))
+
+  user_data_worker = templatefile("${path.module}/user_data.sh.tftpl", merge(local.user_data_defaults, {
+    role                 = "worker"
+    queue_url            = var.queue_url
+    bucket_uploads       = var.bucket_uploads_id
+    bucket_content       = var.bucket_content_id
+    bucket_forum         = var.bucket_forum_id
+    bucket_archive       = ""
+    cloudwatch_config    = local.cloudwatch_config["worker"]
+    log_group_app        = local.log_group_names["worker/app"]
+    log_group_cloud_init = local.log_group_names["worker/cloud-init"]
+  }))
+
+  user_data_forum = templatefile("${path.module}/user_data.sh.tftpl", merge(local.user_data_defaults, {
+    role                        = "forum"
+    queue_url                   = ""
+    bucket_uploads              = ""
+    bucket_content              = ""
+    bucket_forum                = var.bucket_forum_id
+    bucket_archive              = ""
+    cloudwatch_config           = local.cloudwatch_config["forum"]
+    log_group_app               = local.log_group_names["forum/app"]
+    log_group_cloud_init        = local.log_group_names["forum/cloud-init"]
+    forum_addr                  = ":8081"
+    forum_callback_token_secret = var.forum_callback_token_secret
+    forum_s3_endpoint           = "https://s3.${var.region}.amazonaws.com"
+    forum_s3_bucket             = var.bucket_forum_id
+    forum_s3_region             = var.region
+  }))
 }
 
 # --- Application and proxy logs (Q5) ---------------------------------------
@@ -174,7 +202,7 @@ resource "aws_instance" "edge" {
   subnet_id              = var.public_subnet_id
   vpc_security_group_ids = [var.edge_security_group_id]
   iam_instance_profile   = aws_iam_instance_profile.service["edge"].name
-  user_data              = local.user_data["edge"]
+  user_data              = local.user_data_edge
 
   associate_public_ip_address = false
 
@@ -210,7 +238,7 @@ resource "aws_instance" "api" {
   subnet_id              = var.private_subnet_ids[0]
   vpc_security_group_ids = [var.api_security_group_id]
   iam_instance_profile   = aws_iam_instance_profile.service["api"].name
-  user_data              = local.user_data["api"]
+  user_data              = local.user_data_api
 
   metadata_options {
     http_endpoint               = "enabled"
@@ -233,7 +261,7 @@ resource "aws_instance" "worker" {
   subnet_id              = var.private_subnet_ids[0]
   vpc_security_group_ids = [var.worker_security_group_id]
   iam_instance_profile   = aws_iam_instance_profile.service["worker"].name
-  user_data              = local.user_data["worker"]
+  user_data              = local.user_data_worker
 
   metadata_options {
     http_endpoint               = "enabled"
@@ -258,7 +286,7 @@ resource "aws_instance" "forum" {
   subnet_id              = var.private_subnet_ids[1 % length(var.private_subnet_ids)]
   vpc_security_group_ids = [var.forum_security_group_id]
   iam_instance_profile   = aws_iam_instance_profile.service["forum"].name
-  user_data              = local.user_data["forum"]
+  user_data              = local.user_data_forum
 
   metadata_options {
     http_endpoint               = "enabled"

@@ -31,7 +31,7 @@ variable "core_migrations_dir" {
 }
 
 variable "forum_migrations_dir" {
-  description = "Migrations directory inside the image for the forum database."
+  description = "Migrations directory inside the image for the forum database. This is pgdb's src/forum/migrations, not the copy in this repository: that copy stops at 2026-12-16, and the real migrations start again at 20261227 with a different baseline, so applying the stale one creates a schema the forum service does not match. The image has to carry pgdb's copy; the gate applies it with dbmate and records versions in the forum database's own schema_migrations."
   type        = string
-  default     = "/app/src/forum/migrations"
+  default     = "/app/pgdb/src/forum/migrations"
 }

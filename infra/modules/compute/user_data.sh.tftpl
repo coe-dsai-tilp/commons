@@ -10,6 +10,17 @@ install -d -m 0755 /var/log/commons
 touch /var/log/commons/app.log
 chmod 0640 /var/log/commons/app.log
 
+# The non-secret half of each service's configuration, and nothing else. A
+# database login is read from Secrets Manager at start and the forum's callback
+# token is named here rather than written here, so this file stays safe to read.
+#
+# APP_ENV=production is what makes the application refuse DEV_AUTH and refuse to
+# run without CONTENT_TOKEN_SECRET and CURSOR_SECRET. A staging value would
+# accept an unsigned dev token, which is the same as no authentication.
+#
+# FORUM_S3_* is the forum's attachment store. The service reads all five of
+# these together and refuses a partial set, so the credential pair has to be
+# exported from the secret store at start; docs/deploy.md section 6 lists it.
 cat >/etc/commons/platform.env <<'ENVEOF'
 ROLE=${role}
 AWS_REGION=${region}
@@ -21,6 +32,13 @@ BUCKET_ARCHIVE=${bucket_archive}
 LOG_GROUP_APP=${log_group_app}
 LOG_GROUP_CLOUD_INIT=${log_group_cloud_init}
 TZ=Asia/Kolkata
+APP_ENV=${app_env}
+FORUM_URL=${forum_url}
+FORUM_ADDR=${forum_addr}
+FORUM_CALLBACK_TOKEN_SECRET=${forum_callback_token_secret}
+FORUM_S3_ENDPOINT=${forum_s3_endpoint}
+FORUM_S3_BUCKET=${forum_s3_bucket}
+FORUM_S3_REGION=${forum_s3_region}
 ENVEOF
 
 chmod 0644 /etc/commons/platform.env

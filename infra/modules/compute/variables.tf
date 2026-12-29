@@ -60,6 +60,11 @@ variable "secret_migrator_arn" { type = string }
 variable "secret_forum_api_arn" { type = string }
 variable "secret_forum_worker_arn" { type = string }
 
+variable "forum_callback_token_secret" {
+  description = "Name of the Secrets Manager secret holding FORUM_CALLBACK_TOKEN. It is written into platform.env on the API host, which presents the token, and on the forum host, which checks it. Only the name: the value is read at start, like a database login."
+  type        = string
+}
+
 variable "secret_master_arn" {
   description = "The RDS managed master secret. Only the migration gate reads it, for the bootstrap, which runs as the master user; the worker role carries the grant because the gate runs there."
   type        = string
